@@ -52,4 +52,12 @@ if [ -f /etc/udev/rules.d/91-mochi-charge-limit.rules ]; then
     say "removed the 80% charge limit rule (back to 100%)"
 fi
 
+# 5. Qt style back to end-4's Darkly (kvantum package stays installed)
+USER_NAME="${SUDO_USER:-priyansh}"
+USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+if [ "$(sudo -u "$USER_NAME" kreadconfig6 --file "$USER_HOME/.config/kdeglobals" --group KDE --key widgetStyle)" = "kvantum" ]; then
+    sudo -u "$USER_NAME" kwriteconfig6 --file "$USER_HOME/.config/kdeglobals" --group KDE --key widgetStyle Darkly
+    say "Qt apps back to the Darkly style"
+fi
+
 say "done. Reboot to see the old login and boot screens."

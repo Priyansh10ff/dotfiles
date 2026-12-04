@@ -9,7 +9,8 @@
 #                (old one kept as refind.conf.before-mochi; the "void" theme stays installed)
 #   3. sudoers:  /etc/sudoers.d/50-mochi-efibootmgr (only "efibootmgr -n XXXX", for the boot-to-Windows button)
 #   4. udev:     /etc/udev/rules.d/91-mochi-charge-limit.rules (battery stops charging at 80%)
-#   5. packages: installs any missing ones from the list below (pacman -S --needed, no upgrade)
+#   5. packages: installs any missing ones from the list below (pacman -S --needed, no upgrade),
+#                incl. kvantum for the Mochi Qt style; then switches Qt apps to it (user's kdeglobals)
 #
 # It never touches partitions, kernels, initramfs, PAM, fstab, the Windows partition
 # or the bootloader binaries. Safe to re-run.
@@ -24,7 +25,7 @@ USER_NAME="${SUDO_USER:-priyansh}"
 USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 REPO="$USER_HOME/dotfiles"
 ESP_REFIND="/boot/efi/EFI/refind"
-PACKAGES=(qt6-svg qt6-declarative python-pillow timeshift)
+PACKAGES=(qt6-svg qt6-declarative python-pillow timeshift kvantum)
 
 say() { printf '\033[1m[mochi]\033[0m %s\n' "$*"; }
 
@@ -111,6 +112,13 @@ if [ -w /sys/class/power_supply/BAT0/charge_control_end_threshold ]; then
     echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold || true
 fi
 say "    wrote /etc/udev/rules.d/91-mochi-charge-limit.rules (now: $(cat /sys/class/power_supply/BAT0/charge_control_end_threshold 2>/dev/null || echo '?')%)"
+
+# ---- Qt style: Kvantum + Mochi theme (user file, written as the user) -----
+if [ -f /usr/lib/qt6/plugins/styles/libkvantum.so ] && [ -d "$USER_HOME/.config/Kvantum/Mochi" ]; then
+    say "6/6 Qt apps -> Kvantum 'Mochi' style (was: $(sudo -u "$USER_NAME" kreadconfig6 --file "$USER_HOME/.config/kdeglobals" --group KDE --key widgetStyle))"
+    sudo -u "$USER_NAME" kwriteconfig6 --file "$USER_HOME/.config/kdeglobals" --group KDE --key widgetStyle kvantum
+    sudo -u "$USER_NAME" sh -c "printf '[General]\\ntheme=Mochi\\n' > '$USER_HOME/.config/Kvantum/kvantum.kvconfig'"
+fi
 
 say "done. Reboot to see the new rEFInd and SDDM themes."
 say "undo: sudo bash $REPO/scripts/mochi-root-undo.sh"

@@ -31,6 +31,23 @@ cp "$M/kitty-theme.conf" "$STATE/terminal/kitty-theme.conf"
 python3 "$M/render.py"
 gsettings set org.gnome.desktop.interface color-scheme 'prefer-light' 2>/dev/null || true
 
+# Mochi icons (home/mochi-icons) for Qt (kdeglobals) and GTK, if the stow package is installed
+if [ -f "$HOME/.local/share/icons/Mochi/index.theme" ]; then
+    kwriteconfig6 --file kdeglobals --group Icons --key Theme Mochi
+    gsettings set org.gnome.desktop.interface icon-theme 'Mochi' 2>/dev/null || true
+fi
+
+# Mochi Kvantum theme (home/mochi-kvantum) for Qt widgets. Qt apps read the style from
+# kdeglobals (QT_QPA_PLATFORMTHEME=kde). Only switch once the Kvantum plugin is installed
+# (scripts/mochi-root.sh installs it); until then Qt apps keep end-4's Darkly style.
+if [ -d "$HOME/.config/Kvantum/Mochi" ]; then
+    mkdir -p "$HOME/.config/Kvantum"
+    printf '[General]\ntheme=Mochi\n' > "$HOME/.config/Kvantum/kvantum.kvconfig"
+    if [ -f /usr/lib/qt6/plugins/styles/libkvantum.so ]; then
+        kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle kvantum
+    fi
+fi
+
 if pids="$(pidof kitty)"; then kill -SIGUSR1 $pids; fi
 hyprctl reload >/dev/null 2>&1 || true
 
