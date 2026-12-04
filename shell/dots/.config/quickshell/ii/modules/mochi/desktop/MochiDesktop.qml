@@ -98,7 +98,7 @@ Scope {
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
             anchors { top: true; bottom: true; left: true; right: true }
-            mask: Region {}
+            mask: Region { item: githubCard } // only the GitHub card takes the mouse
             visible: !GlobalStates.screenLocked
 
             // Clock + date/weather
@@ -180,6 +180,14 @@ Scope {
                         }
                     }
                 }
+            }
+
+            // GitHub contributions (N04), centred below the clock row
+            MochiGithubCard {
+                id: githubCard
+                s: win.s
+                x: (win.width - width) / 2
+                y: 330 * win.s
             }
 
             // Mascot (K10 moods) with a soft floor shadow, breathing gently
