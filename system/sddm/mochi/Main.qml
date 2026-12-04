@@ -207,7 +207,7 @@ Rectangle {
                     width: parent.width
                     spacing: 10 * root.s
                     SessionButton {
-                        width: parent.width - second.width - parent.spacing
+                        width: second.visible ? parent.width - second.width - parent.spacing : parent.width
                         idx: root.primaryIndex
                         label: `session: ${config.primaryLabel || "hyprland"}`
                     }

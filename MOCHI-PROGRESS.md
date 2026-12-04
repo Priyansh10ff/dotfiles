@@ -160,8 +160,27 @@ Resume point: read this file top to bottom, then continue with the first part no
 - Final check: configerrors empty, `qs log` has nothing from Mochi files, Alt+F4 / Super+D / Ctrl+Alt+T / Alt+Tab / Super+H / Super+V / Super+. binds present, kitty Ctrl+C/V maps present, clock `h:mm ap`.
 - `mochi-root.sh` unchanged this round: no need to run it again.
 
+## MOCHI-V3.md
+
+### V3-1. Free disk space + remove KDE Plasma (script written and dry-run tested, NOT run)
+- **Measured (read-only):** `/` 98G, 87G used, **6.1G free** (not 23G any more). `/timeshift` 42G: snapshots "before caelestia" (12-02, 23G unique), "before end-4" (12-04 09:46, 6.6G unique), "before mochi root" (12-04 21:59, 13G base). pacman cache 4.8G (`paccache -dk1`: 1.93 GiB, `-duk0`: 22 MiB), `~/.cache/paru` 1.2G, `~/.cache/yay` 245M, journal 102M, coredumps 65M, 25 orphans 931 MiB. Home: `~/dots-hyprland` 2.9G, `~/config-backup-before-caelestia` 88M, `~/grub2-themes` 69M, `~/pre-end4-backup` 188K, `~/ii-original-dots-backup` 60K, `~/.local/state/caelestia` 2.1M. No Caelestia packages, no `~/.config/caelestia` or `~/.local/share/caelestia`, no Docker. `timeshift --list` needs root, so snapshot sizes come from `du`.
+- **Not touched, just noted:** `~/.config/Claude` is 13G (Claude Desktop data), `~/.var/app/com.google.Chrome` 1.1G. Not on the brief's list.
+- **References checked** (grep of ~/.config, ~/.local, Hyprland config, fish, systemd, end-4 venv path): only URLs/comments ("dots-hyprland" in end-4 links, "caelestia" in GPL credits) and a stale Dolphin session entry. `~/dots-hyprland` is clean and on commit 21733c3c, the same one squashed into `~/dotfiles/shell`. GRUB's theme is in `/usr/share/grub/themes/vimix`, not `~/grub2-themes`.
+- **KDE removal list** (dry run with `pacman -Rs --print`, iterated until no kept package breaks, then re-run against a scratch copy of the pacman DB with KEEP marked explicit): 32 targets -> **73 packages, ~737 MiB**. No KEEP package in it.
+  - `plasma-workspace`, `kwin`, `libplasma`, `kdecoration`, `plasma-activities`, `kpipewire`, `kwayland` etc. **stay**: `xdg-desktop-portal-kde` (your `hyprland-portals.conf` uses the KDE file chooser), `plasma-nm`, `bluedevil`, `systemsettings`, `kio-extras`, `breeze` and `darkly-bin` need them. So the Plasma session file stays but has no desktop shell; the Mochi SDDM theme hides its button (below).
+  - KEEP additions found while checking: `plasma-integration` (`QT_QPA_PLATFORMTHEME=kde` in env.lua), `bluedevil`/`plasma-nm`/`systemsettings`/`kde-cli-tools` (end-4's `kcmshell6` buttons, `illogical-impulse-kde` deps), `plasma-systemmonitor` (end-4 task manager, in use), **`flatpak`** (Chrome, Brave, Spotify are flatpaks; it was only a dependency of Discover and would have gone), `kde-gtk-config` + `xsettingsd` (running, feeds GTK settings to XWayland), `kimageformats` (Dolphin thumbnails), `breeze-cursors` (GTK cursor theme), `python-pillow` (the rEFInd theme generators import PIL), `ark` (Dolphin "extract here"), `kirigami`/`kdialog`/`syntax-highlighting` (Quickshell deps). Dropped from KEEP: `breeze-gtk` (GTK theme is adw-gtk3).
+  - Removed on purpose: konsole, kate, discover, spectacle, plasma-desktop, plasma-meta, plasma-login-manager (SDDM is the display manager), powerdevil, kwallet-pam (PAM lines are `-auth`/`-session`, so a missing module is skipped and login keeps working), oxygen, plasma-pa, print-manager, qt6-webengine and the other deps only they used.
+- **Orphans:** all 25 can go except `python-pillow`. No `~/.cargo`/`~/go` (rust, go unused); `foot` only appears in Hyprland's swallow regex; polkit-gnome isn't running.
+- **`scripts/mochi-cleanup.sh`** (root, `set -euo pipefail`): 1 Timeshift snapshot "before mochi cleanup" (aborts on failure) -> 2 plan with sizes + one `y/N` -> 3 marks KEEP as explicitly installed, re-checks the `-Rs --print` list against KEEP (refuses if any), saves names to `~/.local/share/mochi/backup/removed-packages-<date>.txt` -> 4 `pacman -Rns --noconfirm` + refreshes the installed SDDM theme and hides the "kde plasma" button when plasma-desktop is gone -> 5 orphans (KEEP filtered at runtime, added to the list) -> 6 `paccache -rk1`/`-ruk0`, paru/yay caches, journal 200M, `flatpak uninstall --unused` (system + user), coredumps, `~/.cache/*` except quickshell, mochi, **cliphist** (clipboard history db) and uv (end-4's venv) -> 7 old folders as the user (only real dirs inside home) -> 8 deletes every snapshot except the new one (skipped if it can't tell which is new) -> 9 `df` before/after + freed.
+- **`scripts/mochi-cleanup-undo.sh`:** reinstalls the saved list with pacman (repo packages; prints a `paru` line for the 4 AUR/debug ones), shows the plasma button again, points to `timeshift --restore` for the rest. Home folders and caches can't come back (said in the plan printout too).
+- **SDDM theme:** single session button now fills the row (`Main.qml`). `mochi-root.sh` applies the same "hide plasma when plasma-desktop is gone" rule after copying the theme, so re-running it never brings the button back. Verified with `sddm-greeter-qt6 --test-mode`: hyprland only (full width) and hyprland + kde plasma (unchanged).
+- **Verified:** full walkthrough with every changing command replaced by a print stub (answer "y"): plan prints with sizes, KEEP guard refuses when protection is missing, list saved (97 names), all 9 steps in order, snapshot deletion only after the new one exists. `bash -n` clean on all three scripts.
+- **Expected space:** about **35 GB** right away (old snapshots ~30G, pacman cache ~2G, paru/yay 1.5G, dots-hyprland + old folders ~3G, caches/coredumps ~0.3G). The KDE packages and orphans (~1.7G) stay inside the new snapshot until you delete it.
+
 ## Next (in order)
-- Nothing left in MOCHI-V2.md.
+1. V3 Task 2: day/night wallpaper.
+2. V3 Task 3: GitHub heatmap card.
+3. Finish: README, packages, final message.
 
 ## Decisions taken
 
@@ -182,6 +201,7 @@ Resume point: read this file top to bottom, then continue with the first part no
 - Power menu has six tiles: the board's five plus "windows", since the brief asks for a boot-to-Windows button.
 
 ## Skipped for safety
+- V3 Task 1: nothing deleted or uninstalled by me; all of it is in `scripts/mochi-cleanup.sh` for you to run. `~/.config/Claude` (13G) left alone (not on the list).
 - V2 click test with the real mouse (status line / clock, second click): you were using the mouse, so synthetic clicks would have fought you. Checked the handlers in code, the IPC toggles and Esc instead.
 - Locking the real session to test the lock screen: a live class was on screen. Tested the same surface through the `mochiLockPreview` overlay instead.
 - Clicking through the taskbar (launch, middle-click, workspace dots, Super-hold) and holding Alt for Alt+Tab with injected keys: would have disrupted the class. Verified via IPC, `hyprctl binds` and screenshots.
@@ -209,3 +229,4 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add Mochi icon theme and Kvantum theme for Dolphin and other Qt apps (K12)`
 - `Add Mochi clipboard and emoji tabs to the launcher (N03) with pins, image thumbnails and CLDR emoji names`
 - `Update README and progress log for the Mochi V2 round`
+- `Add mochi-cleanup.sh (KDE Plasma removal, caches, old folders, old snapshots) with undo; hide the plasma session in the Mochi SDDM theme once Plasma is gone`

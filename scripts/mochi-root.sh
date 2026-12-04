@@ -54,6 +54,10 @@ cp -r "$REPO/system/sddm/mochi/." /usr/share/sddm/themes/mochi/
 chown -R root:root /usr/share/sddm/themes/mochi
 find /usr/share/sddm/themes/mochi -type d -exec chmod 755 {} +
 find /usr/share/sddm/themes/mochi -type f -exec chmod 644 {} +
+# Plasma removed by mochi-cleanup.sh: hide the "kde plasma" session button
+if ! pacman -Qq plasma-desktop >/dev/null 2>&1; then
+    sed -i 's/^secondarySession=.*/secondarySession=none/' /usr/share/sddm/themes/mochi/theme.conf
+fi
 if [ ! -d /etc/sddm.conf.d ]; then
     install -d -m 755 /etc/sddm.conf.d
     touch /etc/sddm.conf.d/.created-by-mochi
