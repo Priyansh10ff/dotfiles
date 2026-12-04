@@ -15,7 +15,16 @@ RippleButton {
     implicitWidth: buttonTextWidget.implicitWidth + padding * 2
     buttonRadius: Appearance?.rounding.full ?? 9999
 
-    property color colEnabled: Appearance?.colors.colPrimary ?? "#65558F"
+    // Mochi: K11 secondary pill. Paper with a 3px ink ring, ink text.
+    Rectangle {
+        anchors.fill: parent
+        radius: height / 2
+        color: "transparent"
+        border.width: 3
+        border.color: root.enabled ? "#4a3530" : "#c9b2a6"
+        z: 1
+    }
+    property color colEnabled: Appearance?.colors.colOnLayer3 ?? "#4a3530"
     property color colDisabled: Appearance?.m3colors.m3outline ?? "#8D8C96"
     colBackground: ColorUtils.transparentize(Appearance.colors.colLayer3)
     colBackgroundHover: Appearance.colors.colLayer3Hover

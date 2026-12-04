@@ -1,70 +1,46 @@
 import qs.modules.common
+import qs.modules.mochi
 import QtQuick
 import QtQuick.Controls
 
 /**
- * Material 3 switch. See https://m3.material.io/components/switch/overview
+ * Mochi: K11 toggle switch. On = mint track + ink knob, off = paper track + outlined knob.
+ * `scale` is kept for end-4 callers: 0.75 (their default) is the board size, 60x34.
  */
 Switch {
     id: root
-    property real scale: 0.75 // Default in m3 spec is huge af
-    implicitHeight: 32 * root.scale
-    implicitWidth: 52 * root.scale
-    property color activeColor: Appearance?.colors.colPrimary ?? "#685496"
-    property color inactiveColor: Appearance?.colors.colSurfaceContainerHighest ?? "#45464F"
+    property real scale: 0.75
+    readonly property real k: root.scale / 0.75
+    implicitHeight: 34 * k
+    implicitWidth: 60 * k
+    property color activeColor: Mochi.mint
+    property color inactiveColor: Mochi.paper
 
     PointingHandInteraction {}
 
-    // Custom track styling
     background: Rectangle {
         width: parent.width
         height: parent.height
-        radius: Appearance?.rounding.full ?? 9999
+        radius: height / 2
         color: root.checked ? root.activeColor : root.inactiveColor
-        border.width: 2 * root.scale
-        border.color: root.checked ? root.activeColor : Appearance.m3colors.m3outline
-
+        border.width: Mochi.border
+        border.color: root.enabled ? Mochi.ink : Mochi.disabled
         Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
-        Behavior on border.color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
         }
     }
 
-    // Custom thumb styling
     indicator: Rectangle {
-        width: (root.pressed || root.down) ? (28 * root.scale) : root.checked ? (24 * root.scale) : (16 * root.scale)
-        height: (root.pressed || root.down) ? (28 * root.scale) : root.checked ? (24 * root.scale) : (16 * root.scale)
-        radius: Appearance.rounding.full
-        color: root.checked ? Appearance.m3colors.m3onPrimary : Appearance.m3colors.m3outline
+        width: 22 * root.k
+        height: width
+        radius: width / 2
         anchors.verticalCenter: parent.verticalCenter
-        anchors.left: parent.left
-        anchors.leftMargin: root.checked ? ((root.pressed || root.down) ? (22 * root.scale) : 24 * root.scale) : ((root.pressed || root.down) ? (2 * root.scale) : 8 * root.scale)
-
-        Behavior on anchors.leftMargin {
-            NumberAnimation {
-                duration: Appearance.animationCurves.expressiveFastSpatialDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
-            }
-        }
-        Behavior on width {
-            NumberAnimation {
-                duration: Appearance.animationCurves.expressiveFastSpatialDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
-            }
-        }
-        Behavior on height {
-            NumberAnimation {
-                duration: Appearance.animationCurves.expressiveFastSpatialDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveFastSpatial
-            }
-        }
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+        x: root.checked ? parent.width - width - 6 * root.k : 6 * root.k
+        color: root.checked ? Mochi.ink : Mochi.paper
+        border.width: root.checked ? 0 : Mochi.border
+        border.color: Mochi.ink
+        Behavior on x {
+            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
         }
     }
 }

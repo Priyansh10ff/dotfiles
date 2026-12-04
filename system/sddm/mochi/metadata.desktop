@@ -1,0 +1,12 @@
+[SddmGreeterTheme]
+Name=Mochi
+Description=Mochi login: cute and minimal, dough and ink
+Author=priyansh10ff
+License=GPL-3.0
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=mochi
+Theme-API=2.0
+QtVersion=6

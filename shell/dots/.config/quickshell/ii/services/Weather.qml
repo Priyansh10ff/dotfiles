@@ -77,6 +77,21 @@ Singleton {
             temp.tempFeelsLike += "°C";
         }
         temp.lastRefresh = DateTime.time + " • " + DateTime.date;
+        // Mochi: condition text, 3-hourly forecast and daily high/low for the dashboard (wttr.in gives 3 days)
+        temp.desc = (data?.current?.weatherDesc?.[0]?.value || "").toLowerCase();
+        temp.days = (data?.days || []).map(d => ({
+            date: d.date,
+            high: root.useUSCS ? d.maxtempF : d.maxtempC,
+            low: root.useUSCS ? d.mintempF : d.mintempC,
+        }));
+        temp.hourly = [];
+        for (const d of (data?.days || []))
+            for (const h of (d.hourly || []))
+                temp.hourly.push({
+                    when: new Date(`${d.date}T${String(Math.floor(Number(h.time) / 100)).padStart(2, "0")}:00:00`).getTime(),
+                    temp: root.useUSCS ? h.tempF : h.tempC,
+                    code: h.weatherCode,
+                });
         root.data = temp;
     }
 
@@ -93,7 +108,7 @@ Singleton {
         command += "?format=j1";
         command += " | ";
         // only take the current weather, location, asytronmy data
-        command += "jq '{current: .current_condition[0], location: .nearest_area[0], astronomy: .weather[0].astronomy[0]}'";
+        command += "jq '{current: .current_condition[0], location: .nearest_area[0], astronomy: .weather[0].astronomy[0], days: [.weather[] | {date, maxtempC, mintempC, maxtempF, mintempF, hourly: [.hourly[] | {time, tempC, tempF, weatherCode}]}]}'"; // Mochi: + days/hourly (same wttr.in j1 response)
         fetcher.command[2] = command;
         fetcher.running = true;
     }

@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Widgets
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import qs.modules.common
 import qs.services
 import qs.modules.mochi
@@ -47,7 +48,17 @@ MouseArea {
             return;
         }
         root.lastFocused = (root.lastFocused + 1) % app.toplevels.length;
-        app.toplevels[root.lastFocused].activate();
+        const toplevel = app.toplevels[root.lastFocused];
+        // Minimized windows live on the special workspace (hyprbars minimize button):
+        // bring them back to the current workspace instead of opening the special one.
+        const client = HyprlandData.clientForToplevel(toplevel);
+        if (client && (client.workspace?.name ?? "").startsWith("special:")) {
+            const ws = Hyprland.focusedMonitor?.activeWorkspace?.id ?? 1;
+            Hyprland.dispatch(`hl.dsp.window.move({ workspace = "${ws}", window = "address:${client.address}" })`);
+            Hyprland.dispatch(`hl.dsp.focus({ window = "address:${client.address}" })`);
+            return;
+        }
+        toplevel.activate();
     }
 
     Rectangle {
