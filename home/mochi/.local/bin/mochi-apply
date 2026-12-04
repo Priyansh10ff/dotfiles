@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Apply the Mochi theme on top of end-4 (illogical-impulse).
-# Re-run after changing wallpaper from end-4's picker, since that regenerates colors.
+# Colours are fixed: end-4's wallpaper-based colour generation is switched off
+# (config-overrides.json), so changing the wallpaper keeps Mochi.
 set -euo pipefail
 
 M="$HOME/.local/share/mochi"
@@ -11,10 +12,12 @@ fc-cache -f "$HOME/.local/share/fonts" >/dev/null
 
 if [ -f "$CFG" ] && command -v jq >/dev/null; then
     tmp="$(mktemp)"
-    # Deep-merge config-overrides.json over config.json (overrides win), then set the wallpaper.
-    jq -s --arg wp "$M/wallpaper.png" '
-        (.[0] * .[1]) | .background.wallpaperPath = $wp
-    ' "$CFG" "$M/config-overrides.json" > "$tmp"
+    # Deep-merge config-overrides.json over config.json (overrides win).
+    # Use the Mochi wallpaper only if no wallpaper is set yet (keeps one picked in end-4's picker).
+    current="$(jq -r '.background.wallpaperPath // ""' "$CFG")"
+    if [ -n "$current" ] && [ -f "$current" ]; then wp="$current"; else wp="$M/wallpaper.png"; fi
+    jq -s --arg wp "$wp" '(.[0] * .[1]) | .background.wallpaperPath = $wp' \
+        "$CFG" "$M/config-overrides.json" > "$tmp"
     cat "$tmp" > "$CFG"    # keeps the file (or symlink) in place
     rm -f "$tmp"
 fi
@@ -22,6 +25,10 @@ fi
 mkdir -p "$STATE/terminal"
 cp "$M/colors.json" "$STATE/colors.json"
 cp "$M/kitty-theme.conf" "$STATE/terminal/kitty-theme.conf"
+
+# GTK, Qt (kdeglobals), fuzzel, hyprlock, hyprland colours and fish/zsh terminal sequences
+python3 "$M/render.py"
+gsettings set org.gnome.desktop.interface color-scheme 'prefer-light' 2>/dev/null || true
 
 if pids="$(pidof kitty)"; then kill -SIGUSR1 $pids; fi
 hyprctl reload >/dev/null 2>&1 || true

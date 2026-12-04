@@ -11,7 +11,12 @@
     "transparency": {
       "enable": false
     },
-    "extraBackgroundTint": false
+    "extraBackgroundTint": false,
+    "wallpaperTheming": {
+      "enableAppsAndShell": false,
+      "enableQtApps": false,
+      "enableTerminal": false
+    }
   },
   "bar": {
     "bottom": true,
