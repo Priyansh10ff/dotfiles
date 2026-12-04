@@ -12,10 +12,10 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.mochi
 
-// K02 launcher. Replaces end-4's Overview (search) and keeps its IPC target and
-// global shortcuts, so Super, Super+V (clipboard) and emoji search still work.
-// Results come from end-4's LauncherSearch service (apps, "=" maths, ";" clipboard,
-// ":" emoji, "$" command, "?" web).
+// K02 launcher with N03 tabs: apps · clipboard · emoji. Replaces end-4's Overview
+// (search) and keeps its IPC target and global shortcuts: Super opens apps,
+// Super+V the clipboard tab, Super+. the emoji tab. Tab / Ctrl+Tab switch tabs.
+// App results come from end-4's LauncherSearch service (apps, "=" maths, "$" command, "?" web).
 Scope {
     id: scope
 
@@ -56,6 +56,30 @@ Scope {
 
     function close() { GlobalStates.overviewOpen = false; }
 
+    readonly property var tabs: ["apps", "clipboard", "emoji"]
+    property string tab: "apps"
+    property string pendingTab: "" // set by the clipboard/emoji shortcuts just before opening
+    function switchTab(step) {
+        const i = scope.tabs.indexOf(scope.tab);
+        scope.setTab(scope.tabs[(i + step + scope.tabs.length) % scope.tabs.length]);
+    }
+    function setTab(t) {
+        if (scope.tab === t) return;
+        scope.tab = t;
+        input.text = "";
+        win.sel = 0;
+        input.forceActiveFocus();
+    }
+    function openTab(t) {
+        if (GlobalStates.overviewOpen) {
+            if (scope.tab === t) scope.close();
+            else scope.setTab(t);
+            return;
+        }
+        scope.pendingTab = t;
+        GlobalStates.overviewOpen = true;
+    }
+
     PanelWindow {
         id: win
         readonly property HyprlandMonitor monitor: Hyprland.monitorFor(win.screen)
@@ -69,19 +93,23 @@ Scope {
 
         property int sel: 0
         readonly property string query: input.text
-        readonly property bool searching: query.length > 0
+        readonly property bool searching: scope.tab === "apps" && query.length > 0
         readonly property var results: (searching ? (LauncherSearch.results ?? []) : []).slice(0, 7)
         readonly property int count: searching ? results.length : scope.pinnedIds.length + scope.recentFiles.length
 
         onVisibleChanged: {
             if (visible) {
-                if (!scope.keepQuery) input.text = "";
-                scope.keepQuery = false;
+                scope.tab = scope.pendingTab.length > 0 ? scope.pendingTab : "apps";
+                scope.pendingTab = "";
+                input.text = "";
                 sel = 0;
                 input.forceActiveFocus();
             }
         }
-        onQueryChanged: { LauncherSearch.query = query; sel = 0; }
+        onQueryChanged: {
+            if (scope.tab === "apps") LauncherSearch.query = query;
+            sel = 0;
+        }
 
         function activate(i) {
             if (searching) {
@@ -126,7 +154,8 @@ Scope {
         Rectangle {
             id: card
             width: 680
-            height: col.implicitHeight + 52 + Mochi.border * 2
+            // apps (K02) fits its content; clipboard and emoji (N03) are a fixed 700px card
+            height: scope.tab === "apps" ? col.implicitHeight + 52 + Mochi.border * 2 : 700
             x: (parent.width - width) / 2
             y: parent.height * 0.155
             radius: 32
@@ -138,7 +167,43 @@ Scope {
             ColumnLayout {
                 id: col
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: 26 + Mochi.border }
-                spacing: 20
+                height: scope.tab === "apps" ? implicitHeight : card.height - 2 * (26 + Mochi.border)
+                spacing: scope.tab === "apps" ? 20 : 14
+
+                // Tabs (N03): active = accent
+                Row {
+                    spacing: 8
+                    Repeater {
+                        model: scope.tabs
+                        delegate: Rectangle {
+                            id: tabChip
+                            required property string modelData
+                            readonly property bool on: scope.tab === modelData
+                            implicitWidth: tabLabel.implicitWidth + 32 + Mochi.border * 2
+                            implicitHeight: tabLabel.implicitHeight + 16 + Mochi.border * 2
+                            radius: 18
+                            color: on ? Mochi.accent : tabMouse.containsMouse ? Mochi.dough : "transparent"
+                            border.width: Mochi.border
+                            border.color: Mochi.ink
+                            Text {
+                                id: tabLabel
+                                anchors.centerIn: parent
+                                text: tabChip.modelData
+                                color: Mochi.ink
+                                font.family: Mochi.font
+                                font.pixelSize: 15
+                                font.weight: tabChip.on ? Font.DemiBold : Font.Normal
+                            }
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: scope.setTab(tabChip.modelData)
+                            }
+                        }
+                    }
+                }
 
                 // Search pill
                 Rectangle {
@@ -168,15 +233,23 @@ Scope {
                             clip: true
                             Text {
                                 visible: input.text.length === 0
-                                text: "type to search apps, files, math…"
+                                text: scope.tab === "clipboard" ? "search clipboard"
+                                    : scope.tab === "emoji" ? "search emoji"
+                                    : "type to search apps, files, math…"
                                 color: Mochi.inkSoft
                                 font: input.font
                             }
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Escape) { scope.close(); event.accepted = true; }
-                                else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+                                else if (event.key === Qt.Key_Backtab
+                                    || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
+                                    scope.switchTab(-1); event.accepted = true; // Shift+Tab
+                                } else if (event.key === Qt.Key_Tab) { scope.switchTab(1); event.accepted = true; } // Tab, Ctrl+Tab
+                                else if (scope.tab === "clipboard") { event.accepted = clipboardTab.handleKey(event); }
+                                else if (scope.tab === "emoji") { event.accepted = emojiTab.handleKey(event); }
+                                else if (event.key === Qt.Key_Down) {
                                     win.sel = Math.min(win.count - 1, win.sel + 1); event.accepted = true;
-                                } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
+                                } else if (event.key === Qt.Key_Up) {
                                     win.sel = Math.max(0, win.sel - 1); event.accepted = true;
                                 } else if (!win.searching && event.key === Qt.Key_Right) {
                                     win.sel = Math.min(win.count - 1, win.sel + 1); event.accepted = true;
@@ -192,7 +265,7 @@ Scope {
 
                 // Pinned grid (empty query)
                 ColumnLayout {
-                    visible: !win.searching
+                    visible: scope.tab === "apps" && !win.searching
                     Layout.fillWidth: true
                     spacing: 10
                     SectionLabel { text: "pinned" }
@@ -249,7 +322,7 @@ Scope {
 
                 // Recent files + quick maths hint (empty query)
                 ColumnLayout {
-                    visible: !win.searching
+                    visible: scope.tab === "apps" && !win.searching
                     Layout.fillWidth: true
                     spacing: 8
                     SectionLabel { text: "recent" }
@@ -304,17 +377,43 @@ Scope {
                     }
                 }
 
+                LauncherClipboard {
+                    id: clipboardTab
+                    visible: scope.tab === "clipboard"
+                    active: win.visible && scope.tab === "clipboard"
+                    query: scope.tab === "clipboard" ? win.query : ""
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onDone: scope.close()
+                }
+
+                LauncherEmoji {
+                    id: emojiTab
+                    visible: scope.tab === "emoji"
+                    active: win.visible && scope.tab === "emoji"
+                    query: scope.tab === "emoji" ? win.query : ""
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onDone: scope.close()
+                }
+
                 // Footer
                 Item {
                     Layout.fillWidth: true
                     implicitHeight: 30
-                    MochiDashedLine { anchors { left: parent.left; right: parent.right; top: parent.top } }
+                    MochiDashedLine {
+                        visible: scope.tab === "apps"
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                    }
                     Text {
                         anchors { left: parent.left; bottom: parent.bottom }
-                        text: "↑↓ move · enter open · esc close"
+                        text: scope.tab === "clipboard" ? "super + v opens this · enter copies · shift + delete removes · ctrl + p pins"
+                            : scope.tab === "emoji" ? "super + . opens this · arrows move · enter copies and closes"
+                            : "↑↓ move · enter open · tab switches · esc close"
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
                     }
                     Text {
+                        visible: scope.tab === "apps"
                         anchors { right: parent.right; bottom: parent.bottom }
                         text: "super opens this"
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
@@ -390,13 +489,6 @@ Scope {
     }
 
     // ---- end-4 compatible IPC and shortcuts ----
-    property bool keepQuery: false
-    function openWith(prefix) {
-        if (GlobalStates.overviewOpen && scope.keepQuery) { scope.close(); return; }
-        scope.keepQuery = true;
-        input.text = prefix;
-        GlobalStates.overviewOpen = true;
-    }
 
     IpcHandler {
         target: "search"
@@ -405,7 +497,9 @@ Scope {
         function close(): void { GlobalStates.overviewOpen = false }
         function open(): void { GlobalStates.overviewOpen = true }
         function toggleReleaseInterrupt(): void { GlobalStates.superReleaseMightTrigger = false }
-        function clipboardToggle(): void { scope.openWith(Config.options.search.prefix.clipboard) }
+        function clipboardToggle(): void { scope.openTab("clipboard") }
+        function emojiToggle(): void { scope.openTab("emoji") }
+        function openTab(name: string): void { scope.openTab(name) } // Mochi: apps | clipboard | emoji
     }
     GlobalShortcut {
         name: "searchToggle"
@@ -442,11 +536,11 @@ Scope {
     GlobalShortcut {
         name: "overviewClipboardToggle"
         description: "Toggle clipboard query on overview widget"
-        onPressed: scope.openWith(Config.options.search.prefix.clipboard)
+        onPressed: scope.openTab("clipboard")
     }
     GlobalShortcut {
         name: "overviewEmojiToggle"
         description: "Toggle emoji query on overview widget"
-        onPressed: scope.openWith(Config.options.search.prefix.emojis)
+        onPressed: scope.openTab("emoji")
     }
 }

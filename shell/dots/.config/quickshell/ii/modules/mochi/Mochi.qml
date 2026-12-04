@@ -24,4 +24,6 @@ Singleton {
     readonly property int shadowLarge: 8
 
     readonly property string font: "Fredoka"
+    readonly property string monoFont: "JetBrainsMono Nerd Font" // K11: terminal and code
+    readonly property string emojiFont: "Noto Color Emoji"
 }
