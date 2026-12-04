@@ -53,6 +53,9 @@ def render(text, wallpaper):
     return out, missing
 
 
+FIXED_GTK = {"#374B3E": "#cfe8d4", "#D1E9D6": "#4a3530", "#B5CCBA": "#4f8f5e"}
+
+
 def render_matugen_templates():
     cfg_path = CONFIG / "matugen/config.toml"
     if not cfg_path.exists():
@@ -72,6 +75,10 @@ def render_matugen_templates():
         if not src.exists():
             continue
         out, missing = render(src.read_text(), wallpaper)
+        if name in ("gtk3", "gtk4"):
+            # end-4's GTK templates hard-code dark "success" colours; use Mochi mint instead
+            for dark, mochi in FIXED_GTK.items():
+                out = out.replace(dark, mochi)
         if missing:
             print(f"mochi: {name}: unknown colours {sorted(missing)}, left as-is", file=sys.stderr)
         dst.parent.mkdir(parents=True, exist_ok=True)

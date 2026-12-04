@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.mochi
 import qs.services
 import QtQuick
 import QtQuick.Controls
@@ -45,7 +46,7 @@ Slider {
         : height / 2
     property real handleHeight: (configuration === StyledSlider.Configuration.Wavy) ? 24 : Math.max(33, trackWidth + 9)
     property real handleWidth: root.pressed ? handlePressedWidth : handleDefaultWidth
-    property real handleMargins: 4
+    property real handleMargins: 16 // Mochi: room for the 32px knob at both ends
     property real dividerMargins: 2
     property real trackDotSize: 3
     property bool usePercentTooltip: true
@@ -95,121 +96,42 @@ Slider {
         cursorShape: root.pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor 
     }
 
-    background: Item {
+    // Mochi: K11 slider. 22px paper track with a 3px ink border, accent fill,
+    // 32px paper knob with an ink ring. Replaces end-4's M3 track, dividers and wave.
+    property color mochiFill: Mochi.accent
+    implicitHeight: 34
+
+    background: Rectangle {
         id: background
+        x: root.leftPadding
         anchors.verticalCenter: parent.verticalCenter
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: root.width
-        implicitHeight: trackWidth
-        property var normalized: root.dividerValues.map(v => (v - root.from) / (root.to - root.from))
-        property var filtered: normalized.filter(v => Math.abs(v - root.visualPosition) * effectiveDraggingWidth > handleMargins + handleWidth / 2 - dividerMargins)
-        property var leftValues: [0, ...filtered.filter(v => v < root.visualPosition), root.visualPosition]
-        property var rightValues: [root.visualPosition, ...filtered.filter(v => v > root.visualPosition), 1]
-        property var leftWidths: leftValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
-        property var rightWidths: rightValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
-
-        // Fill left
-        Repeater {
-            model: background.leftWidths.length
-
-            Loader {
-                required property real index
-                anchors.verticalCenter: background.verticalCenter
-                property real leftMargin: index > 0 ? root.dividerMargins : 0
-                property real rightMargin: index < background.leftWidths.length - 1 ? root.dividerMargins : root.handleMargins
-                x: background.leftValues[index] * root.effectiveDraggingWidth + leftMargin + (index > 0 ? leftPadding : 0)
-                width: background.leftWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === background.leftWidths.length - 1 ? handleWidth / 2 : 0) + (index === 0 ? leftPadding : 0)
-                height: root.trackWidth
-                active: !root.wavy
-                sourceComponent: Rectangle {
-                    color: root.highlightColor
-                    topLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                    bottomLeftRadius: index === 0 ? root.trackRadius : root.unsharpenRadius
-                    topRightRadius: root.unsharpenRadius
-                    bottomRightRadius: root.unsharpenRadius
-                }
-            }
-        }
-
-        Repeater {
-            model: background.leftWidths.length
-
-            Loader {
-                required property int index
-                anchors.verticalCenter: background.verticalCenter
-                property real leftMargin: index > 0 ? root.dividerMargins : 0
-                property real rightMargin: index < background.leftWidths.length - 1 ? root.dividerMargins : root.handleMargins
-                x: background.leftValues[index] * root.effectiveDraggingWidth + leftMargin + (index > 0 ? leftPadding : 0)
-                width: background.leftWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === background.leftWidths.length - 1 ? handleWidth / 2 : 0) + (index === 0 ? leftPadding : 0)
-                height: root.height
-                active: root.wavy
-                sourceComponent: WavyLine {
-                    id: wavyFill
-                    frequency: root.waveFrequency
-                    fullLength: root.width
-                    color: root.highlightColor
-                    amplitudeMultiplier: root.wavy ? 0.5 : 0
-                    width: parent.width
-                    height: root.trackWidth
-                    Connections {
-                        target: root
-                        function onValueChanged() { wavyFill.requestPaint(); }
-                        function onHighlightColorChanged() { wavyFill.requestPaint(); }
-                    }
-                    FrameAnimation {
-                        running: root.animateWave
-                        onTriggered: {
-                            wavyFill.requestPaint()
-                        }
-                    }
-                }
-            }
-        }
-
-        // Fill right
-        Repeater {
-            model: background.rightWidths.length
-
-            Rectangle {
-                required property int index
-                anchors.verticalCenter: background.verticalCenter
-                property real leftMargin: index > 0 ? root.dividerMargins : root.handleMargins
-                property real rightMargin: index < background.rightWidths.length - 1 ? root.dividerMargins : 0
-                x: background.rightValues[index] * root.effectiveDraggingWidth + leftMargin + (index === 0 ? handleWidth / 2 : 0) + leftPadding
-                width: background.rightWidths[index] * root.effectiveDraggingWidth - leftMargin - rightMargin - (index === 0 ? handleWidth / 2 : 0) + (index === background.rightWidths.length - 1 ? rightPadding : 0)
-                height: trackWidth
-                color: root.trackColor
-                topRightRadius: index === background.rightWidths.length - 1 ? root.trackRadius : root.unsharpenRadius
-                bottomRightRadius: index === background.rightWidths.length - 1 ? root.trackRadius : root.unsharpenRadius
-                topLeftRadius: root.unsharpenRadius
-                bottomLeftRadius: root.unsharpenRadius
-            }
-        }
-
-        // Stop indicators
-        Repeater {
-            model: root.stopIndicatorValues
-            TrackDot {
-                required property real modelData
-                value: modelData
-                anchors.verticalCenter: parent?.verticalCenter
-            }
+        width: root.effectiveDraggingWidth
+        implicitHeight: 22
+        height: 22
+        radius: 11
+        color: Mochi.paper
+        border.width: Mochi.border
+        border.color: Mochi.ink
+        Rectangle {
+            x: Mochi.border
+            y: Mochi.border
+            height: parent.height - Mochi.border * 2
+            width: Math.max(0, root.visualPosition * (parent.width - Mochi.border * 2))
+            radius: 8
+            color: root.mochiFill
         }
     }
 
     handle: Rectangle {
         id: handle
-
-        implicitWidth: root.handleWidth
-        implicitHeight: root.handleHeight
-        x: root.leftPadding + (root.visualPosition * root.effectiveDraggingWidth) - (root.handleWidth / 2)
+        implicitWidth: 32
+        implicitHeight: 32
+        x: root.leftPadding + (root.visualPosition * root.effectiveDraggingWidth) - width / 2
         anchors.verticalCenter: parent.verticalCenter
-        radius: Appearance.rounding.full
-        color: root.handleColor
-
-        Behavior on implicitWidth {
-            animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
-        }
+        radius: 16
+        color: Mochi.paper
+        border.width: Mochi.border
+        border.color: Mochi.ink
 
         StyledToolTip {
             extraVisibleCondition: root.pressed

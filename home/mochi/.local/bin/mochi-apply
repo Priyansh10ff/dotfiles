@@ -14,8 +14,9 @@ if [ -f "$CFG" ] && command -v jq >/dev/null; then
     tmp="$(mktemp)"
     # Deep-merge config-overrides.json over config.json (overrides win).
     # Use the Mochi wallpaper only if no wallpaper is set yet (keeps one picked in end-4's picker).
+    # The desktop variant has no sleeping mochi on the right: the live mascot widget sits there (K01).
     current="$(jq -r '.background.wallpaperPath // ""' "$CFG")"
-    if [ -n "$current" ] && [ -f "$current" ]; then wp="$current"; else wp="$M/wallpaper.png"; fi
+    if [ -n "$current" ] && [ -f "$current" ] && [ "$current" != "$M/wallpaper.png" ]; then wp="$current"; else wp="$M/wallpaper-desktop.png"; fi
     jq -s --arg wp "$wp" '(.[0] * .[1]) | .background.wallpaperPath = $wp' \
         "$CFG" "$M/config-overrides.json" > "$tmp"
     cat "$tmp" > "$CFG"    # keeps the file (or symlink) in place

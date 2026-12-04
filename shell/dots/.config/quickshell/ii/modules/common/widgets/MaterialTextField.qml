@@ -31,6 +31,19 @@ TextField {
     }
     wrapMode: TextEdit.Wrap
 
+    // Mochi: K11 input pill. White fill, 3px ink border.
+    leftPadding: 18
+    rightPadding: 18
+    topPadding: 12
+    bottomPadding: 12
+    background: Rectangle {
+        implicitHeight: 48
+        radius: Math.min(height / 2, 24)
+        color: "#ffffff"
+        border.width: 3
+        border.color: root.activeFocus ? "#4a3530" : "#8a6f66"
+    }
+
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton

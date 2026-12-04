@@ -7,3 +7,11 @@ hl.bind("ALT + F4", hl.dsp.window.close(), { description = "Window: Close (Windo
 -- Win+D: jump to an empty desktop, like "show desktop"
 hl.unbind("SUPER + D")
 hl.bind("SUPER + D", hl.dsp.focus({ workspace = "empty" }), { description = "Show desktop" })
+
+-- Mochi Alt+Tab switcher (K05). end-4 binds nothing on Alt+Tab.
+-- Hold Alt, Tab / Shift+Tab to move, release Alt to switch (transparent release bind,
+-- so apps still see Alt). Q closes the selected window while the switcher is open.
+hl.bind("ALT + Tab", hl.dsp.global("quickshell:altTabNext"), { description = "Window: Switch (Alt+Tab)" })
+hl.bind("ALT + SHIFT + Tab", hl.dsp.global("quickshell:altTabPrev"), { description = "Window: Switch back" })
+hl.bind("ALT_L", hl.dsp.global("quickshell:altTabCommit"), { ignore_mods = true, transparent = true, release = true })
+hl.bind("ALT_R", hl.dsp.global("quickshell:altTabCommit"), { ignore_mods = true, transparent = true, release = true })

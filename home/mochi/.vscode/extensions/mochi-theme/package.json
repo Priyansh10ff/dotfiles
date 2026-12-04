@@ -1,0 +1,15 @@
+{
+  "name": "mochi-theme",
+  "displayName": "Mochi",
+  "description": "Mochi light theme: dough, paper and ink (matches the Mochi desktop and kitty palette)",
+  "version": "1.0.0",
+  "publisher": "priyansh10ff",
+  "license": "GPL-3.0",
+  "engines": { "vscode": "^1.70.0" },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [
+      { "label": "Mochi", "uiTheme": "vs", "path": "./themes/mochi-color-theme.json" }
+    ]
+  }
+}

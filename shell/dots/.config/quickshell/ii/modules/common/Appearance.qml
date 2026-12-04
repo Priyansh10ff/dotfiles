@@ -185,7 +185,7 @@ Singleton {
         property color colTooltip: m3colors.m3inverseSurface
         property color colOnTooltip: m3colors.m3inverseOnSurface
         property color colScrim: ColorUtils.transparentize(m3colors.m3scrim, 0.5)
-        property color colShadow: ColorUtils.transparentize(m3colors.m3shadow, 0.7)
+        property color colShadow: m3colors.m3shadow // Mochi: solid ink shadow, no transparency
         property color colOutline: m3colors.m3outline
         property color colOutlineVariant: m3colors.m3outlineVariant
         property color colError: m3colors.m3error
@@ -203,12 +203,13 @@ Singleton {
         property int unsharpenmore: 6
         property int verysmall: 8
         property int small: 12
-        property int normal: 17
-        property int large: 23
-        property int verylarge: 30
+        // Mochi: controls 22, cards 28 (K11)
+        property int normal: 22
+        property int large: 28
+        property int verylarge: 28
         property int full: 9999
         property int screenRounding: large
-        property int windowRounding: 18
+        property int windowRounding: 22
     }
 
     font: QtObject {

@@ -23,6 +23,9 @@
     "vertical": false,
     "autoHide": {
       "enable": true
+    },
+    "weather": {
+      "enableGPS": false
     }
   },
   "dock": {
@@ -34,5 +37,15 @@
       "com.anthropic.Claude",
       "com.spotify.Client"
     ]
+  },
+  "background": {
+    "widgets": {
+      "clock": {
+        "enable": false
+      },
+      "weather": {
+        "enable": false
+      }
+    }
   }
 }

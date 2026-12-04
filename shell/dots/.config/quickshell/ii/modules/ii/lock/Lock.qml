@@ -4,6 +4,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.panels.lock
+import qs.modules.mochi.lock // Mochi
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -33,7 +34,7 @@ LockScreen {
         }
     }
 
-    lockSurface: LockSurface {
+    lockSurface: MochiLockSurface { // Mochi: K07 lock screen (was LockSurface)
         context: root.context
     }
 

@@ -1,0 +1,124 @@
+# Mochi progress log
+
+Resume point: read this file top to bottom, then continue with the first part not marked done.
+
+## Done / verified
+
+### 0. Setup (done)
+- `stow -R mochi` + `mochi-apply` ran clean; `hyprctl configerrors` empty. Generated files it overwrote were backed up first.
+
+### 1. Known bugs (done)
+- **Taskbar flicker at the bottom edge (fixed, verified live):** while shown, the input mask only covered the pill, not the 22px gap below it, so a pointer resting on the screen edge fell outside the mask, the bar hid, the edge strip caught the pointer again, and it flickered. The mask now covers the pill column down to the edge, using the final position (not the animated one). Screenshots: shown with pointer in the gap, hidden after the pointer leaves.
+- **Bar hid under open tray menus (fixed):** `holdOpen` keeps it up while a tray menu or the overflow is open.
+- **Minimized windows (fixed):** the minimize button sends windows to `special:special`; clicking their taskbar tile now moves them back to the current workspace and focuses them, instead of opening the special workspace. The Lua `window = "address:..."` target was verified with a harmless tag dispatch.
+- Verified live: icons resolve for all five pinned apps, pinned = butter, open = sky + dot, focused = mint + bar, status line live, 12h clock. No tray items are registered on this machine right now, so the tray is correctly hidden.
+- Code-reviewed but not clicked live (a video call was running on screen; clicking would have disrupted it): pinned launch, middle-click new instance, click cycling, workspace dot click/scroll/right-click, "m", status/clock click, volume scroll, Super-hold reveal (same code path as end-4's bar).
+- **hyprbars inactive rule:** works. Screenshot shows the dough bar and greyed circles on unfocused windows; `configerrors` is empty.
+
+### 2.1 Shared controls K11 (done)
+- `Appearance.qml`: radii 22 (controls) / 28 (cards), solid ink shadow colour. `StyledRectangularShadow`: blur 0, offset 8 (hard shadow everywhere end-4 draws one).
+- Restyled `StyledSwitch` (mint/ink on, paper/outlined off), `StyledSlider` (22px track, accent fill, 32px knob), `StyledRadioButton`, `StyledToolTipContent` (ink/paper), `MaterialTextField` (white input pill), `DialogButton` (ink-ringed pill). All edits commented `// Mochi:`.
+- New in `modules/mochi/`: `MochiButton` (primary/secondary, sinks 5px when pressed, dashed disabled), `MochiCheckBox`, `MochiDashedOutline`, `MochiDashedLine`, `MochiArt` (all mascot SVGs from the boards), `MochiSvg`, `MochiMood` (mood service).
+- QML log clean.
+
+### 2.2 Launcher K02 (done, verified)
+- `modules/mochi/launcher/MochiLauncher.qml` replaces end-4's `Overview` in the panel family. Same IPC target (`search`) and global shortcut names, so Super, clipboard and emoji binds keep working.
+- Dimmed desktop, search pill, pinned 6 (kitty, code, brave, claude, spotify, files = dolphin), 3 recent files from `recently-used.xbel`, maths hint, footer, peeking mochi. Taskbar "m" turns ink while open.
+- Verified: opened by IPC, screenshot matches K02; typed `= 24*7` with wtype → "168" result row; Esc closes.
+
+### 2.3 / 2.4 Quick settings K03, OSD, toasts and notification centre K04 (done, verified)
+- `modules/mochi/panels/`: `MochiQuickSettings` (replaces SidebarRight; same IPC target + shortcuts), `MochiNotificationCenter` (new, IPC target `notificationCenter`), `MochiToasts` (replaces NotificationPopup), `MochiOsd` (replaces OnScreenDisplay, 1.5s, same IPC target + shortcuts).
+- Quick settings: user row (uptime, hostname from /etc/hostname), settings + power buttons, toggles wi-fi / bluetooth / power profile / DND / night light / gpu mode (hybrid + asleep/awake from sysfs), volume + brightness bars, media card (shown when a player exists), battery line with live `charge limit N%` from sysfs. Right-click wi-fi/bluetooth opens end-4's network/bluetooth settings apps.
+- Notification centre: "clear all", this week's calendar (today in ink), notifications newest first (critical = butter), DND line (click toggles). Opening marks all read.
+- Taskbar clock shows the unread count ("12:44 pm · 3") and turns ink while the centre is open.
+- Verified with IPC + `notify-send` + grim: all four match the boards; mood went to "oh" on the test notification (`qs ipc call mochi mood`).
+
+### 2.5 Apps (done, verified)
+- GTK 3/4 and Qt (kdeglobals) get Mochi colours from `render.py`. Fixed a gap: end-4's GTK templates hard-code dark "success" colours; `render.py` now swaps them for mint/ink.
+- Verified: opened Dolphin, screenshot shows dough window, paper view, peach folders, Mochi title bar; closed it again.
+- App fonts stay as end-4 set them (Google Sans Flex); Fredoka is for the shell UI per the brief.
+
+### 3.1 / 3.2 Desktop widgets K01 + mascot K10 (done, verified)
+- `modules/mochi/desktop/MochiDesktop.qml` (bottom layer, click-through, every screen, board positions scaled to the screen): big 12h clock with "pm" in `#e07a6a`, "friday, 4 december · 26° and cloudy" (end-4 `Weather`, wttr.in by IP; GPS off to avoid its "no GPS" notification), "up next" card from `~/.local/share/mochi/upnext.json` (example shipped) with the daily leetcode line, mascot with mood caption.
+- `MochiMood`: sleepy / locked in (sysfs `runtime_status` every 5s) / happy snack (charging) / hungry (<15%, not plugged) / oh! (4s per notification, not in DND) / oops (10s after `~/.local/state/mochi/oops` changes, polled every 2s). Priority as in the brief. IPC: `qs ipc call mochi mood|gpu|poke <oh|oops>`.
+- Animations: slow 3.6s breathing, small hop on mood change.
+- end-4's wallpaper moved to the Background layer (one-line `// Mochi:` edit in `Background.qml`) so the widgets draw above it; end-4's own desktop clock/weather widgets switched off in `config-overrides.json`.
+- Verified: screenshot on an empty workspace matches K01; `qs ipc call mochi mood` → "happy" on charge, "oops" right after a failed `cargo build` through the fish hook, back to "happy" ~10s later; "oh" after `notify-send`.
+
+### 3.3 Power menu K06 (done, verified)
+- `modules/mochi/power/MochiPowerMenu.qml` replaces SessionScreen (same `session` IPC target + shortcuts; end-4's Ctrl+Alt+Delete bind already toggles it). Waving mochi with a small calm sway, "leaving already?", tiles: lock (super + l), sleep, restart, shut down, log out, **windows** (boot to windows). Arrow keys + Enter, Esc, click outside to cancel; pressed tile sinks 5px.
+- `~/.local/bin/mochi-boot-windows`: finds the "Windows Boot Manager" entry at runtime (currently `0000`), runs `sudo -n efibootmgr -n <entry>` (one-shot BootNext only), then reboots. If the sudoers rule is missing it shows a notification and does not reboot. `--dry-run` prints what it would do (verified: "would run: sudo efibootmgr -n 0000, then reboot").
+- Verified: screenshot matches K06, dim overlay present (pixel check).
+
+### 3.4 Alt+Tab switcher K05 (done, verified)
+- `modules/mochi/switcher/MochiSwitcher.qml` + binds in `custom/keybinds.lua`: ALT+Tab → next, ALT+SHIFT+Tab → back, transparent ALT_L/ALT_R release bind → switch (same pattern as end-4's Super release). Q closes the selected window, Esc cancels, Enter/click switch. MRU order from Hyprland `focusHistoryID`; first press selects the previous window. Minimized windows come back to the current desk.
+- Live thumbnails (ScreencopyView, one capture per open), app name, title, desk.
+- Verified: binds registered (`hyprctl binds`), `configerrors` empty, screenshot matches K05, IPC next+commit switched kitty → VS Code → kitty. A synthetic wtype keystroke test could not emulate a real Alt_L release, so the physical key path is checked by bind registration, not by a live keypress.
+
+### 4.1 Lock screen K07 (done, verified via preview)
+- `modules/mochi/lock/MochiLockSurface.qml`; `modules/ii/lock/Lock.qml` uses it instead of `LockSurface` (one `// Mochi:` line + import). PAM, keyring unlock, fingerprint and Ctrl+Enter (unlock + inhibit idle) all stay in end-4's `LockContext`/`LockScreen`, unchanged.
+- Date, huge clock with "pm" in alert, mochi asleep under a sky blanket (eyes open while you type), password pill with dots and a submit button, "type to wake mochi up" (wrong password: red border, shake, "that's not it, try again"), battery + wi-fi chips bottom-left, media pill bottom-right when a player exists.
+- Verified with `qs ipc call mochiLockPreview open` (same surface in a plain overlay window, no session lock, no keyboard grab): matches K07. I did not lock the real session because a live class was on screen. Hyprlock (end-4's fallback) also gets Mochi colours from render.py.
+- If the lock ever misbehaves: Ctrl+Alt+F3, log in, `loginctl unlock-session`, or set `lock.useHyprlock: true` in `~/.config/illogical-impulse/config.json`.
+
+### 4.2 SDDM login K08 (done, verified in sddm-greeter test mode; installs via mochi-root.sh)
+- `system/sddm/mochi/` (Qt 6, Theme-API 2.0, QtQuick only): host top-left, date + 12h time top-right, card with awake mochi (oops face on a wrong password), "welcome back, priyansh", password pill with → button, session buttons "session: hyprland" / "kde plasma", caps-lock hint, sleep / restart / shut down buttons. Fredoka and all art are bundled inside the theme folder (the greeter runs as the sddm user and can't read ~/.local/share/fonts).
+- Checked with `sddm-greeter-qt6 --test-mode --theme system/sddm/mochi` (no errors, screenshot matches K08). Enabled by one drop-in `/etc/sddm.conf.d/50-mochi-theme.conf`; Breeze and the other default themes are untouched.
+
+### 4.3 rEFInd K09 (done, preview checked; installs via mochi-root.sh)
+- New generator `system/refind/make_refind_mochi.py` -> `system/refind/theme-mochi/` (2560x1600 background with "good evening", the "windows starts in 30" pill and the peeking mochi; 320px cards using the real rEFInd OS logos; accent card + paper ring for the selected tile). The void generator and theme are unchanged and stay installed on the ESP.
+- `hosts/rog-arch/refind.conf`: only the six theme paths changed (`themes/void/` -> `themes/mochi/`). `timeout 30`, `default_selection "Windows"`, `scanfor manual` and both manual stanzas are byte-identical. `mochi-root.sh` refuses to install the file if any of those checks fail, and keeps the old one as `refind.conf.before-mochi`.
+
+### 4.4 VS Code K12 (done, verified)
+- Stow package file `home/mochi/.vscode/extensions/mochi-theme/` (colour theme only: dough/paper UI, ink borders, K12 syntax colours, kitty ANSI palette in the terminal). Registered in `~/.vscode/extensions/extensions.json` and `workbench.colorTheme: "Mochi"` set; both files backed up to `~/.local/share/mochi/backup/2026-12-04/` first. VS Code picked it up live (`code --list-extensions` shows `priyansh10ff.mochi-theme`).
+
+### Root script (written, not run)
+- `scripts/mochi-root.sh`: `set -euo pipefail`, Timeshift snapshot first, then missing packages (none right now), SDDM theme + drop-in, rEFInd theme + refind.conf (with backup and sanity checks), sudoers `/etc/sudoers.d/50-mochi-efibootmgr` (only `efibootmgr -n XXXX`, checked with `visudo -c`), udev rule `91-mochi-charge-limit.rules` (80%). Re-runnable. Prints each step.
+- `scripts/mochi-root-undo.sh` reverses every step (packages are left installed, the snapshot is kept).
+
+### Finish (done)
+- README: screenshots in `docs/screenshots/` (desktop, lock, login, boot; nothing private: no class window, notifications or wi-fi name), root-script steps, feature list.
+- `packages/pacman.txt` and `packages/aur.txt` refreshed (no changes).
+- `gitleaks detect`: no leaks (git history and working tree).
+- Final check: configerrors empty, qs log clean apart from end-4's known ToolbarTabBar warning, Alt+F4 / Super+D / Ctrl+Alt+T / Alt+Tab binds present, kitty Ctrl+C/V maps present, clock format `h:mm ap`.
+
+## Decisions taken
+
+- Backups of files Mochi replaces go to `~/.local/share/mochi/backup/2026-12-04/`. That folder is a stow symlink into the repo, so `home/mochi/.local/share/mochi/backup/` is in `.gitignore`.
+
+- Launcher replaces end-4's whole overview, so the workspace-thumbnail grid is gone; right-click on the workspace dots opens the launcher (the brief maps "overview" to the launcher). Alt+Tab (phase 3) covers window switching.
+- Mascot art is rendered from the boards' own SVG markup (Qt SVG via data URIs), so it matches K10 exactly.
+- Fish "oops" hook writes a timestamp into `~/.local/state/mochi/oops` (a content write, so the file watcher fires reliably). It also looks through `sudo`/`env` prefixes and ignores exit 130 (Ctrl+C).
+
+- Status line opens quick settings; the clock opens the notification centre (K04 shows the clock highlighted with the centre open). Both close each other.
+- Toasts sit top-left (left 80, top 60) as on K04.
+- Charge limit: the panel shows the live sysfs value (currently 100%). `mochi-root.sh` installs a udev rule that sets `charge_control_end_threshold` to 80, so it reads "charge limit 80%" after reboot.
+- The shell failed to load once during this work (a missing `import Quickshell.Hyprland`), fixed within a minute. While it was down `kded6` got started by D-Bus activation and end-4's ConflictKiller briefly ran its kill dialog. I did not kill kded6 (not mine); if the tray misbehaves, log out/in or accept end-4's dialog.
+
+- Desktop wallpaper: the phase-1 wallpaper has a static sleeping mochi exactly where K01 puts the live mascot. `wallpaper-desktop.png` is the same image with that mochi patched out (copied from its own 12px dot pattern; verified no ink pixels remain). `mochi-apply` now uses it unless you picked another wallpaper. The original stays in the repo.
+
+- Boot to Windows sudoers rule is narrower than the brief's `efibootmgr -n *`: in sudoers `*` also matches extra flags (e.g. `-B` deletes entries), so the rule only allows `/usr/bin/efibootmgr -n [0-9A-F][0-9A-F][0-9A-F][0-9A-F]`.
+- Power menu has six tiles: the board's five plus "windows", since the brief asks for a boot-to-Windows button.
+
+## Skipped for safety
+- Locking the real session to test the lock screen: a live class was on screen. Tested the same surface through the `mochiLockPreview` overlay instead.
+- Clicking through the taskbar (launch, middle-click, workspace dots, Super-hold) and holding Alt for Alt+Tab with injected keys: would have disrupted the class. Verified via IPC, `hyprctl binds` and screenshots.
+- Running anything as root: everything root-level is in `scripts/mochi-root.sh`, not run. SDDM, rEFInd, the boot-to-Windows tile and the 80% charge limit only take effect after you run it and reboot.
+- kded6 was started by D-Bus once while qs was down and end-4's conflict dialog flashed; left alone (nothing killed).
+
+## Commit messages (one per finished part)
+
+- `Fix Mochi taskbar: edge hover mask, stay open with tray menus, restore minimized windows`
+- `Restyle shared controls to Mochi K11: switch, slider, radio, checkbox, buttons, tooltip, input, hard shadows`
+- `Add Mochi launcher (K02) with pinned apps, recent files and quick maths; add mascot art and mood service`
+- `Add Mochi quick settings, notification centre, toasts and volume/brightness pop-up (K03/K04)`
+- `Fix GTK success colours in Mochi render.py`
+- `Add Mochi desktop widgets (K01): clock, weather, up next, mood-driven mascot and fish oops hook`
+- `Add Mochi power menu (K06) with boot-to-Windows helper`
+- `Add Mochi Alt+Tab window switcher (K05)`
+- `Add Mochi lock screen (K07) on top of end-4's lock logic`
+- `Add Mochi SDDM login theme (K08)`
+- `Add Mochi rEFInd theme generator (K09) and point refind.conf at it`
+- `Add Mochi VS Code colour theme (K12)`
+- `Add mochi-root.sh and mochi-root-undo.sh for all root steps`
+- `Add README screenshots and install steps; refresh package lists`

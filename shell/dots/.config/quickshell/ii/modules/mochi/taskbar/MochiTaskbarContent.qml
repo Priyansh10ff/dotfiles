@@ -13,6 +13,8 @@ Item {
     id: root
     implicitWidth: pill.width
     implicitHeight: pill.height + Mochi.shadowSmall
+    // Keeps an auto-hidden bar up while a tray menu is open
+    readonly property bool holdOpen: (tray.activeMenu?.visible ?? false) || tray.trayOverflowOpen
 
     // Hard shadow, no blur
     Rectangle {
@@ -49,13 +51,14 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: width / 2
-                    color: Mochi.accent
+                    // ink while the launcher is open (K02)
+                    color: GlobalStates.overviewOpen ? Mochi.ink : Mochi.accent
                     border.width: Mochi.border
                     border.color: Mochi.ink
                     Text {
                         anchors.centerIn: parent
                         text: "m"
-                        color: Mochi.ink
+                        color: GlobalStates.overviewOpen ? Mochi.paper : Mochi.ink
                         font.family: Mochi.font
                         font.pixelSize: 18
                         font.weight: Font.DemiBold
@@ -96,7 +99,10 @@ Item {
                 implicitHeight: 40
                 cursorShape: Qt.PointingHandCursor
                 acceptedButtons: Qt.LeftButton
-                onClicked: GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
+                onClicked: {
+                    MochiState.notificationCenterOpen = false;
+                    GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen;
+                }
                 onWheel: event => {
                     const step = event.angleDelta.y > 0 ? 0.05 : -0.05;
                     if (Audio.sink?.audio)
@@ -124,6 +130,7 @@ Item {
             }
 
             SysTray {
+                id: tray
                 visible: TrayService.pinnedItems.length + TrayService.unpinnedItems.length > 0
                 Layout.fillHeight: false
                 Layout.preferredHeight: 40
@@ -137,16 +144,21 @@ Item {
                 implicitWidth: clockText.implicitWidth + 32
                 implicitHeight: 38
                 cursorShape: Qt.PointingHandCursor
-                onClicked: GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
+                // Mochi: the clock opens the notification centre (K04); the status line opens quick settings
+                onClicked: {
+                    GlobalStates.sidebarRightOpen = false;
+                    MochiState.notificationCenterOpen = !MochiState.notificationCenterOpen;
+                }
                 Rectangle {
                     anchors.fill: parent
                     radius: 20
-                    color: Mochi.butter
+                    color: MochiState.notificationCenterOpen ? Mochi.ink : Mochi.butter
                     Text {
                         id: clockText
                         anchors.centerIn: parent
-                        text: DateTime.time
-                        color: Mochi.ink
+                        // K04: unread count after the time
+                        text: DateTime.time + (Notifications.unread > 0 ? ` · ${Notifications.unread}` : "")
+                        color: MochiState.notificationCenterOpen ? Mochi.paper : Mochi.ink
                         font.family: Mochi.font
                         font.pixelSize: 15
                         font.weight: Font.DemiBold

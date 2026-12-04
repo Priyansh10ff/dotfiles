@@ -33,7 +33,8 @@ Scope {
 
                 readonly property bool autoHide: Config.options.bar.autoHide.enable
                 property bool superShow: false
-                readonly property bool mustShow: hover.containsMouse || superShow
+                // Stay up while a tray menu or the tray overflow is open, or the pointer is on the bar
+                readonly property bool mustShow: hover.containsMouse || superShow || content.holdOpen
                 readonly property bool shown: !autoHide || mustShow
 
                 Timer {
@@ -62,13 +63,16 @@ Scope {
                 Component.onCompleted: GlobalFocusGrab.addPersistent(win)
                 Component.onDestruction: GlobalFocusGrab.removePersistent(win)
 
-                // Input region: the pill while shown, a thin strip along the bottom edge while hidden
+                // Input region: while shown, the pill plus the gap below it down to the screen edge
+                // (so a pointer resting on the edge keeps it up instead of flickering);
+                // while hidden, a thin strip along the bottom edge. Uses the final pill
+                // position, not the animated one, so the region never lags the pointer.
                 Item {
                     id: maskItem
                     x: win.shown ? content.x : 0
-                    y: win.shown ? content.y : win.height - Config.options.bar.autoHide.hoverRegionWidth
+                    y: win.shown ? 0 : win.height - Config.options.bar.autoHide.hoverRegionWidth
                     width: win.shown ? content.width : win.width
-                    height: win.shown ? content.height : Config.options.bar.autoHide.hoverRegionWidth
+                    height: win.shown ? win.height : Config.options.bar.autoHide.hoverRegionWidth
                 }
 
                 MouseArea {

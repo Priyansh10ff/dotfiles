@@ -1,5 +1,6 @@
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.mochi
 import qs.services
 import Qt5Compat.GraphicalEffects
 import QtQuick
@@ -24,56 +25,25 @@ RadioButton {
         id: contentItem
         Layout.fillWidth: true
         spacing: 12
+        // Mochi: K11 radio. 30px paper circle, 3px ink ring, 12px ink dot.
         Rectangle {
             id: radio
             Layout.fillWidth: false
             Layout.alignment: Qt.AlignVCenter
-            width: 20
-            height: 20
-            radius: Appearance?.rounding.full
-            border.color: checked ? root.activeColor : root.inactiveColor
-            border.width: 2
-            color: "transparent"
+            implicitWidth: 30
+            implicitHeight: 30
+            radius: 15
+            border.color: Mochi.ink
+            border.width: Mochi.border
+            color: root.hovered ? Mochi.dough : Mochi.paper
 
-            // Checked indicator
             Rectangle {
                 anchors.centerIn: parent
-                width: checked ? 10 : 4
-                height: checked ? 10 : 4
-                radius: Appearance?.rounding.full
-                color: Appearance?.colors.colPrimary
-                opacity: checked ? 1 : 0
-
-                Behavior on opacity {
-                    animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-                Behavior on width {
-                    animation: Appearance?.animation.elementMove.numberAnimation.createObject(this)
-                }
-                Behavior on height {
-                    animation: Appearance?.animation.elementMove.numberAnimation.createObject(this)
-                }
-
-            }
-
-            // Hover
-            Rectangle {
-                anchors.centerIn: parent
-                width: root.hovered ? 40 : 20
-                height: root.hovered ? 40 : 20
-                radius: Appearance?.rounding.full
-                color: Appearance?.m3colors.m3onSurface
-                opacity: root.hovered ? 0.1 : 0
-
-                Behavior on opacity {
-                    animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-                Behavior on width {
-                    animation: Appearance?.animation.elementMove.numberAnimation.createObject(this)
-                }
-                Behavior on height {
-                    animation: Appearance?.animation.elementMove.numberAnimation.createObject(this)
-                }
+                width: 12
+                height: 12
+                radius: 6
+                color: Mochi.ink
+                visible: root.checked
             }
         }
 

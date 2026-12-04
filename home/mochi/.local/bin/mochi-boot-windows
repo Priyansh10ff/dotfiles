@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Mochi: reboot once into Windows. Sets the UEFI BootNext (one-shot) to the
+# "Windows Boot Manager" entry, then reboots. Nothing else in the boot setup changes:
+# the next boot after that goes back to the normal BootOrder (rEFInd).
+# Needs the sudoers drop-in from scripts/mochi-root.sh (efibootmgr -n XXXX only).
+set -euo pipefail
+
+entry="$(efibootmgr | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\? *Windows Boot Manager.*/\1/p' | head -n1)"
+if [ -z "$entry" ]; then
+    notify-send -a mochi "boot to windows" "no Windows Boot Manager entry found, staying here"
+    exit 1
+fi
+if [ "${1:-}" = "--dry-run" ]; then
+    echo "would run: sudo efibootmgr -n $entry, then reboot"
+    exit 0
+fi
+if ! sudo -n /usr/bin/efibootmgr -n "$entry" >/dev/null; then
+    notify-send -a mochi "boot to windows" "needs the sudoers rule: run sudo bash ~/dotfiles/scripts/mochi-root.sh once"
+    exit 1
+fi
+systemctl reboot || loginctl reboot
