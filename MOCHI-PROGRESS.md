@@ -192,8 +192,13 @@ Resume point: read this file top to bottom, then continue with the first part no
 - Not tested live: the offline "updated Xh ago" path (I can't take the network down without sudo); the logic is the same timestamp the cache stores.
 - Note: you were using the mouse while I tested, so hover was checked with a forced cell rather than by pointing. Worth one real hover over a cell.
 
+### V3 finish
+- README: cleanup scripts in the layout table and an optional "disk cleanup" block under Install; desktop line mentions the GitHub card and day/night wallpaper.
+- `packages/pacman.txt` re-exported (`kvantum` was missing). Both lists will shrink once `mochi-cleanup.sh` runs; re-export them then (`pacman -Qqen`, `pacman -Qqem`).
+- gitleaks: no leaks (all commits). `hyprctl configerrors` empty. `.prismor` untouched.
+
 ## Next (in order)
-3. Finish: README, packages, final message.
+- Nothing left in MOCHI-V3.md. You: run `sudo bash ~/dotfiles/scripts/mochi-cleanup.sh`, reboot, check login, then re-export `packages/*.txt`.
 
 ## Decisions taken
 
@@ -245,3 +250,4 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add mochi-cleanup.sh (KDE Plasma removal, caches, old folders, old snapshots) with undo; hide the plasma session in the Mochi SDDM theme once Plasma is gone`
 - `Add Mochi day/night wallpaper switch (sunrise/sunset from weather) with a night desktop wallpaper`
 - `Add N04 GitHub contributions card to the Mochi desktop (cached heatmap, streak, tooltips)`
+- `Update README, package list and progress log for the Mochi V3 round`

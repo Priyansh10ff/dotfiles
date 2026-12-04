@@ -12,9 +12,11 @@ Hyprland with end-4's illogical-impulse shell, re-themed as **Mochi**: cute, min
 | `scripts/deploy-shell` | Syncs the Quickshell config from `shell/` to `~/.config/quickshell/ii` and restarts it |
 | `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows, 80% charge limit), with a Timeshift snapshot first |
 | `scripts/mochi-root-undo.sh` | Reverses `mochi-root.sh` |
+| `scripts/mochi-cleanup.sh` | One-off disk cleanup: removes KDE Plasma (keeps what Hyprland/end-4 use), old caches, old setup folders and old Timeshift snapshots; snapshot + plan + one confirmation first |
+| `scripts/mochi-cleanup-undo.sh` | Reinstalls the packages `mochi-cleanup.sh` removed |
 | `system/` | rEFInd theme generators (`make_refind_theme.py` = void, `make_refind_mochi.py` = Mochi), SDDM Mochi theme, zram and reflector configs |
 | `hosts/rog-arch/` | rEFInd config and udev GPU rules for this laptop |
-| `packages/` | `pacman.txt` (repo packages), `aur.txt` (AUR packages) |
+| `packages/` | `pacman.txt` (repo packages), `aur.txt` (AUR packages); shorter after `mochi-cleanup.sh`, re-export with `pacman -Qqen` / `pacman -Qqem` |
 | `docs/mochi-kit/` | Mochi design boards |
 | `MOCHI.md` | Mochi design spec and build plan |
 
@@ -46,12 +48,19 @@ sudo bash ~/dotfiles/scripts/mochi-root-undo.sh   # to undo
 
 Re-run `mochi-apply` after changing the wallpaper from end-4's picker.
 
+Optional disk cleanup (removes KDE Plasma apps, caches, old setup folders and old Timeshift snapshots; it shows the plan and asks once):
+
+```bash
+sudo bash ~/dotfiles/scripts/mochi-cleanup.sh   # then reboot
+sudo bash ~/dotfiles/scripts/mochi-cleanup-undo.sh   # reinstalls the removed packages
+```
+
 ### What Mochi changes
 
 - **Dashboard** (hover the accent tab at the top centre, or Super+H): home, media (vinyl + visualizer), performance (cpu, intel/nvidia gpu, memory, battery, storage), weather
 - **Taskbar** (pill, auto-hides, Arch logo launcher), **quick settings** (click the status line), **notification centre** (click the clock), toasts, volume/brightness pop-up
 - **Launcher** with tabs: apps (Super), clipboard history with pins and image thumbnails (Super+V), emoji picker (Super+.); Tab switches tabs. Emoji names come from `scripts/make-mochi-emoji.py`
-- **Desktop**: clock, weather, "up next" card (`~/.local/share/mochi/upnext.json`), a mascot whose mood follows the laptop (sleepy, locked in when the NVIDIA GPU is awake, happy while charging, hungry on low battery, oh on a notification, oops when a `paru`/`git`/`make`... command fails in fish)
+- **Desktop**: clock, weather, "up next" card (`~/.local/share/mochi/upnext.json`), a GitHub contributions card (heatmap, streak, hover for counts, click for the profile; cached in `~/.cache/mochi/github.json`), a day/night Mochi wallpaper that follows sunrise and sunset, a mascot whose mood follows the laptop (sleepy, locked in when the NVIDIA GPU is awake, happy while charging, hungry on low battery, oh on a notification, oops when a `paru`/`git`/`make`... command fails in fish)
 - **Power menu** (with a "windows" tile that reboots once into Windows), **Alt+Tab** switcher, **lock screen**
 - **SDDM** login and **rEFInd** boot themes, **VS Code** "Mochi" theme, GTK/Qt/kitty colours
 - **Mochi icons** (K12 folders, GTK + Qt) and a **Kvantum** Qt style (pill buttons, ink outlines); generators in `scripts/make-mochi-icons.py` and `scripts/make-mochi-kvantum.py`
