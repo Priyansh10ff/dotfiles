@@ -144,7 +144,7 @@ echo "  The Hyprland session and the Mochi SDDM theme stay; its \"kde plasma\" b
 echo "  Deleted home folders and caches can't be restored (Timeshift doesn't cover /home)."
 echo
 read -r -p "Go ahead? [y/N] " answer
-if [ "$answer" != "y" ]; then
+if [[ ! "$answer" =~ ^([yY]|[yY][eE][sS])$ ]]; then
     say "nothing changed (the new Timeshift snapshot stays; delete it with: sudo timeshift --delete)"
     exit 0
 fi
