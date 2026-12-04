@@ -82,6 +82,32 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `gitleaks detect`: no leaks (git history and working tree).
 - Final check: configerrors empty, qs log clean apart from end-4's known ToolbarTabBar warning, Alt+F4 / Super+D / Ctrl+Alt+T / Alt+Tab binds present, kitty Ctrl+C/V maps present, clock format `h:mm ap`.
 
+## MOCHI-NEXT.md
+
+### N1. Taskbar pill off-centre (done, verified)
+- Couldn't reproduce on the current 2560x1600 @1 setup (the pill was centred in a full-screen grim shot), so the fix removes every way it can drift: the pill's x is now computed from the window's own width (`(width - pill) / 2`) instead of an anchor, its width/height are explicit, and if it is ever wider than the screen it scales down (from its bottom centre) to fit with a 16px margin. The input mask uses the same scaled bounds. Re-verified after `bar close`/`bar open` (recreates the window): centred.
+
+### N2. Mochi top bar (done, verified)
+- `modules/mochi/topbar/MochiTopBar.qml` + `MochiTopBarContent.qml`, loaded in `IllogicalImpulseFamily.qml` next to the bottom pill (one `// Mochi:` line + import).
+- Hidden by default; a 3px strip on the top edge reveals it, it hides 450ms after the pointer leaves. `exclusiveZone: 0`, input mask is only the strip while hidden. Super still only shows the bottom pill.
+- Pill: 48px, 12px from the top, paper, 3px ink, 5px hard shadow, Fredoka, lowercase, same slide animation as the bottom pill.
+- Content (only what the bottom pill lacks): app · window title (click = left sidebar, scroll = brightness, as in end-4's bar); media track · artist with play/pause (click = end-4's media controls, middle-click play/pause, right/forward = next, scroll = next/previous; hidden when nothing plays); cpu % · ram % (hover shows a Mochi card with cpu/memory/swap bars, like end-4's resources pop-up); "gpu asleep"/"gpu awake" chip from sysfs `runtime_status` via MochiMood (read only, never wakes the GPU).
+- end-4 edit: `mediaControls/MediaControls.qml` opens at the top (76px down) when the top bar opened it (`MochiState.mediaControlsAtTop`), 3 lines marked `// Mochi:`. Everything else still opens where it did.
+- Screenshots: hidden (nothing over the hyprbars title bars), shown, hidden again. `qs log` clean.
+
+### N3a. Mochi icon theme (done, verified)
+- Generator `scripts/make-mochi-icons.py` -> stow package `home/mochi-icons/.local/share/icons/Mochi/` (stowed). `Inherits=breeze-plus,breeze,hicolor` (breeze-plus was the active theme for both Qt and GTK), so every icon not drawn still comes from there.
+- K12 folder shape, 3px ink outline (5px in the 16-24px versions so it survives), fills rotating sky / mint / butter / accent, small ink glyphs: documents (lines), downloads (↓), music (♪), pictures, videos (▶), desktop (screen), templates (dashed box), public (share), home (house). Covers folder, inode-directory (Dolphin uses it for plain folders), folder-open, folder-drag-accept, user-home/folder-home, user-desktop and the usual aliases (folder-downloads, folder-picture, folder-video...). Scalable SVGs plus 16/22/24/32/48/64 dirs.
+- Active now: kdeglobals `[Icons] Theme=Mochi` and `gsettings ... icon-theme 'Mochi'`, both also set by `mochi-apply`. Backups: `~/.local/share/mochi/backup/2026-12-04/kdeglobals`, `gtk-icon-theme.txt` (was 'breeze-plus').
+
+### N3b. Mochi Kvantum theme (built and verified with the real plugin; switches on after mochi-root.sh)
+- Qt apps today: `QT_QPA_PLATFORMTHEME=kde` (hypr env.lua), style from kdeglobals `widgetStyle=Darkly`; no qt5ct/qt6ct; end-4's `~/.config/Kvantum` had MaterialAdw but **Kvantum isn't installed**.
+- Generator `scripts/make-mochi-kvantum.py` -> stow package `home/mochi-kvantum/.config/Kvantum/Mochi/` (`Mochi.kvconfig` + `Mochi.svg`, stowed). K11 shapes: buttons, combos and line edits / path bar as rounded pills with 3px ink, paper fill, accent when pressed/checked; view selection accent with ink ring; thin rounded scrollbars (soft-ink thumb on a line track); paper menus with ink border, accent menu items; ink tooltips with paper text; outlined active tab; check boxes/radios like K11. No blur, no shadows (menu/tooltip shadow depth 0).
+- How it was tested without touching the system: downloaded the official Arch `kvantum 1.1.9-1` package into the scratchpad, verified its signature against the Arch keyring (good signature, Arch packager key), extracted it there, and started Dolphin and Ark with `QT_PLUGIN_PATH=<scratch> -style kvantum` on an empty workspace. Screenshots match K12 (pill path bar, accent "Home" in places, outlined tabs, Mochi folders). First pass had broken corners (Qt's SVG bounds include strokes); fixed by drawing corners as filled shapes only.
+- Activation: `mochi-root.sh` now installs `kvantum` and sets `widgetStyle=kvantum` in your kdeglobals (as you, not root); `mochi-apply` writes `~/.config/Kvantum/kvantum.kvconfig` (theme=Mochi, old file backed up) and sets the style only if the plugin exists. Undo script puts `widgetStyle` back to Darkly. Until then Qt apps keep Darkly with Mochi colours + Mochi icons.
+- Limitation: Kvantum draws auto-raised toolbar buttons (Dolphin's back/forward, view, search) flat until hovered, so they're not permanently ringed like K12.
+- GTK apps and the shell: unchanged by Kvantum (only Qt reads it). `qs log` has no new warnings from Mochi files (two ToolbarPairedFab/FloatingActionButton warnings are end-4's own, unchanged code).
+
 ## Decisions taken
 
 - Backups of files Mochi replaces go to `~/.local/share/mochi/backup/2026-12-04/`. That folder is a stow symlink into the repo, so `home/mochi/.local/share/mochi/backup/` is in `.gitignore`.
@@ -122,3 +148,6 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add Mochi VS Code colour theme (K12)`
 - `Add mochi-root.sh and mochi-root-undo.sh for all root steps`
 - `Add README screenshots and install steps; refresh package lists`
+- `Centre the Mochi taskbar pill from the window width and keep it on screen at any width`
+- `Add Mochi top bar (window title, media, resources, gpu chip) that slides down from the top edge`
+- `Add Mochi icon theme and Kvantum theme for Dolphin and other Qt apps (K12)`

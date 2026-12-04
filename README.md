@@ -7,7 +7,7 @@ Hyprland with end-4's illogical-impulse shell, re-themed as **Mochi**: cute, min
 
 | Path | What |
 |---|---|
-| `home/` | GNU Stow packages (`hypr-custom`, `mochi`) |
+| `home/` | GNU Stow packages (`hypr-custom`, `mochi`, `mochi-icons`, `mochi-kvantum`) |
 | `shell/` | end-4 dots-hyprland as a git subtree; Mochi QML lives in `shell/dots/.config/quickshell/ii/modules/mochi/` |
 | `scripts/deploy-shell` | Syncs the Quickshell config from `shell/` to `~/.config/quickshell/ii` and restarts it |
 | `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows, 80% charge limit), with a Timeshift snapshot first |
@@ -30,7 +30,7 @@ Hyprland with end-4's illogical-impulse shell, re-themed as **Mochi**: cute, min
 
 ```bash
 sudo pacman -S --needed stow jq rsync
-cd ~/dotfiles/home && stow -t ~ hypr-custom mochi
+cd ~/dotfiles/home && stow -t ~ hypr-custom mochi mochi-icons mochi-kvantum
 ~/dotfiles/scripts/deploy-shell
 ~/.local/bin/mochi-apply
 ```
@@ -48,10 +48,12 @@ Re-run `mochi-apply` after changing the wallpaper from end-4's picker.
 
 ### What Mochi changes
 
+- **Top bar** (hidden; touch the top edge: window title, media, cpu/ram, gpu)
 - **Taskbar** (pill, auto-hides), **launcher** (Super), **quick settings**, **notification centre** (click the clock), toasts, volume/brightness pop-up
 - **Desktop**: clock, weather, "up next" card (`~/.local/share/mochi/upnext.json`), a mascot whose mood follows the laptop (sleepy, locked in when the NVIDIA GPU is awake, happy while charging, hungry on low battery, oh on a notification, oops when a `paru`/`git`/`make`... command fails in fish)
 - **Power menu** (with a "windows" tile that reboots once into Windows), **Alt+Tab** switcher, **lock screen**
 - **SDDM** login and **rEFInd** boot themes, **VS Code** "Mochi" theme, GTK/Qt/kitty colours
+- **Mochi icons** (K12 folders, GTK + Qt) and a **Kvantum** Qt style (pill buttons, ink outlines); generators in `scripts/make-mochi-icons.py` and `scripts/make-mochi-kvantum.py`
 - Windows-style shortcuts stay: Alt+F4, Super+D, Ctrl+Alt+T, Alt+Tab
 
 ## Credits
