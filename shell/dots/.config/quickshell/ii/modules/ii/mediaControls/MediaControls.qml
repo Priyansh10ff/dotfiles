@@ -11,6 +11,7 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import qs.modules.mochi // Mochi
 
 Scope {
     id: root
@@ -92,13 +93,13 @@ Scope {
             WlrLayershell.namespace: "quickshell:mediaControls"
 
             anchors {
-                top: !Config.options.bar.bottom || Config.options.bar.vertical
-                bottom: Config.options.bar.bottom && !Config.options.bar.vertical
+                top: !Config.options.bar.bottom || Config.options.bar.vertical || MochiState.mediaControlsAtTop // Mochi: top bar
+                bottom: Config.options.bar.bottom && !Config.options.bar.vertical && !MochiState.mediaControlsAtTop // Mochi: top bar
                 left: !(Config.options.bar.vertical && Config.options.bar.bottom)
                 right: Config.options.bar.vertical && Config.options.bar.bottom
             }
             margins {
-                top: Config.options.bar.vertical ? ((panelWindow.screen.height / 2) - widgetHeight * 1.5) : Appearance.sizes.barHeight
+                top: MochiState.mediaControlsAtTop ? 76 : Config.options.bar.vertical ? ((panelWindow.screen.height / 2) - widgetHeight * 1.5) : Appearance.sizes.barHeight // Mochi: below the top bar
                 bottom: Appearance.sizes.barHeight
                 left: Config.options.bar.vertical ? Appearance.sizes.barHeight : ((panelWindow.screen.width / 2) - (osdWidth / 2) - widgetWidth)
                 right: Appearance.sizes.barHeight
