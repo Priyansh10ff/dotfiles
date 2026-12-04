@@ -69,9 +69,9 @@ Scope {
                 // position, not the animated one, so the region never lags the pointer.
                 Item {
                     id: maskItem
-                    x: win.shown ? content.x : 0
+                    x: win.shown ? content.visualX : 0
                     y: win.shown ? 0 : win.height - Config.options.bar.autoHide.hoverRegionWidth
-                    width: win.shown ? content.width : win.width
+                    width: win.shown ? content.visualWidth : win.width
                     height: win.shown ? win.height : Config.options.bar.autoHide.hoverRegionWidth
                 }
 
@@ -83,7 +83,18 @@ Scope {
 
                     MochiTaskbarContent {
                         id: content
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        // Centre from the window's own width (not anchors), clamp on screen,
+                        // and shrink the pill if it ever gets wider than the screen.
+                        readonly property real sideGap: 16
+                        readonly property real fit: hover.width > 0
+                            ? Math.min(1, (hover.width - sideGap * 2) / Math.max(1, implicitWidth)) : 1
+                        readonly property real visualWidth: implicitWidth * fit
+                        readonly property real visualX: Math.round((hover.width - visualWidth) / 2)
+                        width: implicitWidth
+                        height: implicitHeight
+                        scale: fit
+                        transformOrigin: Item.Bottom
+                        x: Math.round((hover.width - implicitWidth) / 2)
                         y: win.shown ? 0 : win.height + 2
                         Behavior on y {
                             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
