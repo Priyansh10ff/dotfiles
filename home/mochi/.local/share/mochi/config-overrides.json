@@ -1,0 +1,33 @@
+{
+  "time": {
+    "format": "h:mm ap"
+  },
+  "appearance": {
+    "fonts": {
+      "main": "Fredoka",
+      "title": "Fredoka",
+      "numbers": "Fredoka"
+    },
+    "transparency": {
+      "enable": false
+    },
+    "extraBackgroundTint": false
+  },
+  "bar": {
+    "bottom": true,
+    "vertical": false,
+    "autoHide": {
+      "enable": true
+    }
+  },
+  "dock": {
+    "enable": false,
+    "pinnedApps": [
+      "kitty",
+      "com.microsoft.VSCode",
+      "com.brave.Browser",
+      "com.anthropic.Claude",
+      "com.spotify.Client"
+    ]
+  }
+}
