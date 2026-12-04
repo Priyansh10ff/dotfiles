@@ -24,9 +24,15 @@ MouseArea {
         && (ToplevelManager.activeToplevel?.activated ?? false)
         && (ToplevelManager.activeToplevel?.appId ?? "").toLowerCase() === app.appId
     readonly property string name: (entry?.name ?? app.appId).toLowerCase()
+    // Badge counts only notifications that arrived since this app was last focused
+    // (or since the shell started), so it clears as soon as you look at the app.
+    property double seenAt: Date.now()
+    onFocusedChanged: if (focused) seenAt = Date.now()
     readonly property int badge: {
+        if (focused) return 0;
         const names = [entry?.name, app.appId, entry?.id].filter(n => n).map(n => n.toLowerCase());
-        return Notifications.list.filter(n => names.includes((n.appName ?? "").toLowerCase())).length;
+        return Notifications.list.filter(n => n.time > seenAt
+            && names.includes((n.appName ?? "").toLowerCase())).length;
     }
 
     implicitWidth: 40
