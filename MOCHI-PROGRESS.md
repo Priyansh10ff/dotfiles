@@ -108,6 +108,45 @@ Resume point: read this file top to bottom, then continue with the first part no
 - Limitation: Kvantum draws auto-raised toolbar buttons (Dolphin's back/forward, view, search) flat until hovered, so they're not permanently ringed like K12.
 - GTK apps and the shell: unchanged by Kvantum (only Qt reads it). `qs log` has no new warnings from Mochi files (two ToolbarPairedFab/FloatingActionButton warnings are end-4's own, unchanged code).
 
+## MOCHI-V2.md
+
+### V0. Previous round check (done)
+- Taskbar centring: done and verified (N1). Mochi icon theme: active, verified in Dolphin. Mochi Kvantum: built and verified with the real Kvantum plugin; it only switches on once `mochi-root.sh` installs `kvantum` (Qt apps keep Darkly until then). Nothing left to finish. The MOCHI-NEXT top-bar pill is removed (V1).
+
+### V1. Top-centre dashboard N01 (done, verified)
+- Removed `modules/mochi/topbar/` and its loader; restored end-4's `MediaControls.qml` exactly (the top-bar tweak isn't needed any more) and dropped `MochiState.mediaControlsAtTop`.
+- New `modules/mochi/dashboard/`: `MochiDashboard.qml` (window, handle, tabs, IPC `mochiDashboard`, shortcut `mochiDashboardToggle`), `DashHome`, `DashMedia`, `DashPerformance`, `DashWeather`, `MochiRing`. Loaded from `IllogicalImpulseFamily.qml` (`// Mochi:`). Shared `modules/mochi/MochiArchLogo.qml`.
+- Handle: 220x10 accent tab, ink border, no top border, always visible. Hover the handle or a 400x6 strip at the top centre -> drops down (taskbar animation), closes 300ms after the pointer leaves handle + box, Esc closes. 900x470 box, 12px from the top, paper, 3px ink, radius 30, 8px hard shadow. Overlay layer, exclusiveZone 0, input mask = handle + strip while closed.
+- Keyboard: a hover never grabs the keyboard (OnDemand; click the box for Esc/arrows). The shortcut opens it with keyboard focus, so Esc and ← → work straight away; opened that way it stays until the pointer has been in and out, Esc or the shortcut again.
+- **Shortcut: Super+H** (Super+W is end-4's browser bind, kept). Added to `custom/keybinds.lua`.
+- Tabs: segmented bar, ink pill = active; click, scroll over the bar or ← →; last tab remembered while the shell runs. Only the visible tab is loaded, so nothing polls when it's closed or on another tab.
+- home: butter profile card with the system Arch logo, user, "rog-arch · up Xh Ym"; 12h clock with "pm" in alert; date; month calendar with ‹ ›; weather and ♪ media chips.
+- media: end-4 `MprisController`; ink vinyl with grooves and the cover in the label (accent fallback), spins only while playing; source chip, title, artist · album; 12 bars driven by cava (end-4's `scripts/cava` config, 50 bars averaged to 12) only while open + media tab + playing, gentle fallback wave if cava gives nothing; ink progress bar with times, click to seek when the player can; prev / play-pause (accent, shadow) / next. No player: sleepy mochi + "nothing playing".
+- performance: `scripts/mochi/perf.sh` (read-only, ~0.2s) every 2s while visible. cpu % (from /proc/stat) + coretemp + avg MHz; **intel gpu: busy % estimated from i915 `gt/gt0/rc6_residency_ms` deltas** + `gt_act_freq_mhz` (no gt_busy_percent on this kernel, no root); nvidia: `runtime_status`, dashed "asleep · saving battery" when suspended, `nvidia-smi` usage/power only when already active; memory; battery card (%, state, time to full/empty, charge limit, watts); storage (/ used/total, zram swap); chips power profile (powerprofilesctl), fan rpm (asus hwmon) + `asusctl profile get` (works without root), network ↓/↑ from /proc/net/dev deltas.
+- weather: end-4 `Weather` service. **Extended** `services/Weather.qml` (2 lines marked `// Mochi:`): the same wttr.in j1 request now also keeps `weather[]` (daily high/low + 3-hourly temps/codes) and the condition text. wttr.in only has 3 days and 3-hour steps, so the board's "next 6 hours / 5 days" shows the next 6 three-hour slots and 3 days. Ink-outlined SVG icons (sun, partly, cloud, rain, storm, snow, fog), chips humidity/wind/sunset.
+- Verified: screenshots of all four tabs (match N01), hover open, close after leaving, Super+H open/close via the same global, `qs log` clean, configerrors empty.
+
+### V2. Arch logo + click targets N02 (code done, partly verified)
+- Arch logo (`modules/mochi/MochiArchLogo.qml`: icon theme `distributor-logo-archlinux` / `archlinux-logo`, else `/usr/share/pixmaps/archlinux-logo.svg`) replaces the taskbar launcher "m" (accent circle, 46px), the quick settings avatar (butter, 52px) and the dashboard profile.
+- Taskbar status line opens quick settings only; clock opens the notification centre (it also closes quick settings). Opening either panel closes the other.
+- Quick settings: bottom-right above the taskbar (as before), no notifications inside, new footer "no notifications here any more, they live under the clock".
+- Notification centre: now a 400x560 card at the bottom-right above the taskbar (was a full-height column), dough cards, week calendar moved to the bottom with the month name.
+- **Shortcuts: kept end-4's binds** (clash): Super+A stays end-4's left sidebar; Super+N (end-4 `sidebarRightToggle`) already opens Mochi quick settings. No new bind for notifications (still IPC `notificationCenter toggle` / clock click).
+- Verified: both panels opened by IPC and screenshotted (match N02); opening the notification centre closed quick settings; deploy clean, `qs log` clean.
+- **Not yet verified:** real mouse clicks on the taskbar status/clock and second-click / Esc to close (stopped before this; the user was typing).
+
+### V3. Clipboard + emoji N03 (investigated, not built) — STOPPED HERE
+- Root cause found: cliphist 0.7.0 + wl-clipboard 2.3.0 installed, both `wl-paste --watch cliphist store` (text + image) running, Super+V / Super+. reach the launcher (`overviewClipboardToggle` / `overviewEmojiToggle`). Nothing is missing; the launcher just showed raw prefix results (";" rows as `[[ binary data ]]` text, emoji rows without glyphs). Fix = the tabbed launcher below.
+- Was in the middle of: looking for an emoji **name** source for the preview row. end-4's `fuzzel-emoji.sh` data is "glyph name+keywords" with no separator, so names can't be split cleanly. No `emoji-test.txt` on the system, no python `emoji` module. Next idea: show the first words heuristically, or ship a small generated glyph→name JSON.
+
+## Next (in order)
+1. V3: rebuild `modules/mochi/launcher/MochiLauncher.qml` with pill tabs apps · clipboard · emoji (card 620x700, radius 32, 10px shadow). Keep the IPC target `search` and all its GlobalShortcuts; `overviewClipboardToggle` -> clipboard tab, `overviewEmojiToggle` -> emoji tab, Super -> apps. Tab / Ctrl+Tab switch tabs (↑↓ move rows).
+   - clipboard: search pill, `Cliphist.entries` newest first, rows radius 20 + ink border, monospace for code-like text, image rows with a 72x46 thumbnail (decode with `cliphist decode` into `Directories.cliphistDecode/<id>`, same cache as end-4's `CliphistImage`), butter "pinned" chip, pinned first. Enter = `Cliphist.copy`, Shift+Delete = `Cliphist.deleteEntry`, Ctrl+P = pin. Pins in `~/.local/state/mochi/clip-pins.json` (by preview text). Footer per N03.
+   - emoji: search pill, category chips (derive ranges from first emoji of each group: 👋 people, 🐵 nature, 🍇 food, 🌍 travel, 🎃 activities, 👓 objects, 🏧 symbols, 🏁 flags), 8-col GridView of 30px glyphs (Noto Color Emoji), dough cells, selected butter + ink border, preview row, Enter copies (wl-copy) and closes, recent in `~/.local/state/mochi/emoji-recent.json`. Footer per N03.
+   - verify: copy 3 things, an image (thumbnail), pin + qs restart, paste an emoji into kitty (on empty workspace 9).
+2. V2: click-test the taskbar status / clock, second click and Esc.
+3. Finish: README, refresh `packages/*.txt`, gitleaks, final checks (configerrors, qs log, Windows shortcuts), final message. `mochi-root.sh` unchanged this round, so no need to re-run it.
+
 ## Decisions taken
 
 - Backups of files Mochi replaces go to `~/.local/share/mochi/backup/2026-12-04/`. That folder is a stow symlink into the repo, so `home/mochi/.local/share/mochi/backup/` is in `.gitignore`.
