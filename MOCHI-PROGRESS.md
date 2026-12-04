@@ -177,8 +177,14 @@ Resume point: read this file top to bottom, then continue with the first part no
 - **Verified:** full walkthrough with every changing command replaced by a print stub (answer "y"): plan prints with sizes, KEEP guard refuses when protection is missing, list saved (97 names), all 9 steps in order, snapshot deletion only after the new one exists. `bash -n` clean on all three scripts.
 - **Expected space:** about **35 GB** right away (old snapshots ~30G, pacman cache ~2G, paru/yay 1.5G, dots-hyprland + old folders ~3G, caches/coredumps ~0.3G). The KDE packages and orphans (~1.7G) stay inside the new snapshot until you delete it.
 
+### V3-2. Day/night wallpaper (done, verified)
+- `home/mochi/.local/share/mochi/wallpaper-night.png` (provided) + new `wallpaper-night-desktop.png`: the night image has the big sleeping mochi bottom-right, right where the live mascot sits, so (like the day `wallpaper-desktop.png`) the desktop uses a copy with it painted out. New `scripts/make-mochi-desktop-wallpaper.py` does that from the image's own 12px dot pattern; run on `wallpaper.png` it reproduces the existing `wallpaper-desktop.png` pixel for pixel (diff bbox None), and the night copy has no ink pixels left in that corner. `home/mochi` restowed.
+- `modules/mochi/MochiDayNight.qml` (singleton, started from `MochiDesktop.qml`): checks on start, every minute and whenever Weather data changes. Day = sunrise..sunset from end-4's `Weather` (wttr.in astronomy, today 6:37 / 18:02), fallback 06:30 / 18:30 when weather has nothing. Sets `Config.options.background.wallpaperPath` to `wallpaper-desktop.png` / `wallpaper-night-desktop.png`, **only** when the current wallpaper is one of the four Mochi files. IPC `mochiDayNight check|status`.
+- Transition: end-4's Background has none for a wallpaper change (only size animations), so it just swaps. Matugen stays off (`enableAppsAndShell: false`); setting `wallpaperPath` doesn't run end-4's switchwall (only its picker does). `colors.json` untouched.
+- `mochi-apply`: when it falls back to a Mochi wallpaper (none set, or a Mochi one set) it picks day/night by the clock (06:30-18:30); a wallpaper picked in end-4's picker is kept.
+- Verified with a temporary fake-time IPC (removed afterwards, `grep` finds no trace): 12:00 -> day, 6:36 -> night, 6:37 -> day, 18:01 -> day, 18:02 -> night; screenshots of both on an empty workspace with the clock, up next and mascot on top: all readable on the night one. A non-Mochi wallpaper stayed untouched through a faked switch. `mochi-apply` at 22:2x chose the night wallpaper. `qs log` clean, configerrors empty.
+
 ## Next (in order)
-1. V3 Task 2: day/night wallpaper.
 2. V3 Task 3: GitHub heatmap card.
 3. Finish: README, packages, final message.
 
@@ -230,3 +236,4 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add Mochi clipboard and emoji tabs to the launcher (N03) with pins, image thumbnails and CLDR emoji names`
 - `Update README and progress log for the Mochi V2 round`
 - `Add mochi-cleanup.sh (KDE Plasma removal, caches, old folders, old snapshots) with undo; hide the plasma session in the Mochi SDDM theme once Plasma is gone`
+- `Add Mochi day/night wallpaper switch (sunrise/sunset from weather) with a night desktop wallpaper`

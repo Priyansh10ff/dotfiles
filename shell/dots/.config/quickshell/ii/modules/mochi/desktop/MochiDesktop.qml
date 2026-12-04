@@ -14,6 +14,7 @@ import qs.modules.mochi
 // Positions follow the 1440x900 board, scaled to the screen.
 Scope {
     id: root
+    readonly property bool night: MochiDayNight.isNight // starts the day/night wallpaper switch
 
     // ~/.local/share/mochi/upnext.json: { "leetcodeDone": bool, "items": [{ title, time, place }] }
     // time is "YYYY-MM-DDTHH:MM" (or "HH:MM" for today). No accounts, no network.
