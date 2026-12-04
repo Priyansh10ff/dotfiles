@@ -144,7 +144,6 @@ Item {
                 // Mochi: the clock opens the notification centre (K04); the status line opens quick settings
                 onClicked: {
                     GlobalStates.sidebarRightOpen = false;
-                    GlobalStates.sidebarRightOpen = false;
                     MochiState.notificationCenterOpen = !MochiState.notificationCenterOpen;
                 }
                 Rectangle {
