@@ -8,7 +8,7 @@ import qs.modules.common
 import qs.modules.ii.bar
 import qs.modules.mochi
 
-// K01 taskbar pill: launcher "m" · workspace dots | apps | status · tray · clock
+// K01 taskbar pill: launcher (arch logo) · workspace dots | apps | status · tray · clock
 Item {
     id: root
     implicitWidth: pill.width
@@ -55,13 +55,10 @@ Item {
                     color: GlobalStates.overviewOpen ? Mochi.ink : Mochi.accent
                     border.width: Mochi.border
                     border.color: Mochi.ink
-                    Text {
+                    // N02: the system's Arch logo (was "m")
+                    MochiArchLogo {
                         anchors.centerIn: parent
-                        text: "m"
-                        color: GlobalStates.overviewOpen ? Mochi.paper : Mochi.ink
-                        font.family: Mochi.font
-                        font.pixelSize: 18
-                        font.weight: Font.DemiBold
+                        implicitSize: 24
                     }
                 }
                 MochiTooltip {
@@ -146,6 +143,7 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 // Mochi: the clock opens the notification centre (K04); the status line opens quick settings
                 onClicked: {
+                    GlobalStates.sidebarRightOpen = false;
                     GlobalStates.sidebarRightOpen = false;
                     MochiState.notificationCenterOpen = !MochiState.notificationCenterOpen;
                 }

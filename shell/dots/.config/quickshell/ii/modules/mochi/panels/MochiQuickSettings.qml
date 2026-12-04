@@ -53,6 +53,7 @@ Scope {
 
         onVisibleChanged: {
             if (visible) {
+                MochiState.notificationCenterOpen = false; // N02: one panel at a time
                 limitFile.reload();
                 GlobalFocusGrab.addDismissable(win);
                 card.forceActiveFocus();
@@ -86,11 +87,7 @@ Scope {
                         implicitWidth: 52; implicitHeight: 52; radius: 26
                         color: Mochi.butter
                         border.width: Mochi.border; border.color: Mochi.ink
-                        Text {
-                            anchors.centerIn: parent
-                            text: (Quickshell.env("USER") ?? "m").charAt(0)
-                            color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 22; font.weight: Font.DemiBold
-                        }
+                        MochiArchLogo { anchors.centerIn: parent; implicitSize: 28 } // N02 (was the initial)
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -285,6 +282,11 @@ Scope {
                         text: `charge limit ${root.chargeLimit}%`
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 14
                     }
+                }
+
+                Text {
+                    text: "no notifications here any more, they live under the clock"
+                    color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
                 }
             }
         }

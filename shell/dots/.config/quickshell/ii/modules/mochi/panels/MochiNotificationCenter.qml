@@ -30,12 +30,15 @@ Scope {
         WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         exclusionMode: ExclusionMode.Ignore
         color: "transparent"
-        anchors { right: true; top: true; bottom: true }
-        margins { right: 40; top: 40; bottom: 104 }
-        implicitWidth: 440
+        // N02: bottom-right, above the taskbar, same footprint as quick settings
+        anchors { right: true; bottom: true }
+        margins { right: 40; bottom: 104 }
+        implicitWidth: 400
+        implicitHeight: 560
 
         onVisibleChanged: {
             if (visible) {
+                GlobalStates.sidebarRightOpen = false; // N02: one panel at a time
                 Notifications.markAllRead();
                 GlobalFocusGrab.addDismissable(win);
                 card.forceActiveFocus();
@@ -88,55 +91,6 @@ Scope {
                     }
                 }
 
-                // Mini calendar: this week, Monday first, today in an ink circle
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: weekGrid.implicitHeight + 24
-                    radius: 20
-                    color: Mochi.dough
-                    GridLayout {
-                        id: weekGrid
-                        anchors { fill: parent; margins: 12 }
-                        columns: 7
-                        rowSpacing: 6
-                        columnSpacing: 4
-                        Repeater {
-                            model: ["m", "t", "w", "t", "f", "s", "s"]
-                            delegate: Text {
-                                required property string modelData
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignHCenter
-                                text: modelData
-                                color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
-                            }
-                        }
-                        Repeater {
-                            model: 7
-                            delegate: Item {
-                                id: day
-                                required property int index
-                                readonly property date today: DateTime.clock.date
-                                readonly property int offset: index - ((today.getDay() + 6) % 7)
-                                readonly property date d: new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
-                                Layout.fillWidth: true
-                                implicitHeight: 26
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: 26; height: 26; radius: 13
-                                    color: day.offset === 0 ? Mochi.ink : "transparent"
-                                }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: day.d.getDate()
-                                    color: day.offset === 0 ? Mochi.paper : Mochi.ink
-                                    font.family: Mochi.font; font.pixelSize: 13
-                                    font.weight: day.offset === 0 ? Font.DemiBold : Font.Normal
-                                }
-                            }
-                        }
-                    }
-                }
-
                 Text {
                     text: Notifications.list.length ? "today" : "all caught up"
                     color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 14; font.weight: Font.Medium
@@ -155,7 +109,7 @@ Scope {
                         width: list.width
                         implicitHeight: itemCol.implicitHeight + 28
                         radius: 20
-                        color: modelData.urgency === "critical" ? Mochi.butter : itemMouse.containsMouse ? Mochi.dough : Mochi.paper
+                        color: modelData.urgency === "critical" ? Mochi.butter : itemMouse.containsMouse ? "#f0dfd2" : Mochi.dough
                         border.width: Mochi.border; border.color: Mochi.ink
                         ColumnLayout {
                             id: itemCol
@@ -199,6 +153,61 @@ Scope {
                                 const hasDefault = item.modelData.actions.some(a => a.identifier === "default");
                                 if (e.button === Qt.LeftButton && hasDefault) Notifications.attemptInvokeAction(id, "default");
                                 else Notifications.discardNotification(id);
+                            }
+                        }
+                    }
+                }
+
+                // Mini calendar (N02: at the bottom, month name on top): this week, Monday first, today in ink
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: weekGrid.implicitHeight + monthLabel.implicitHeight + 34
+                    radius: 20
+                    color: Mochi.dough
+                    Text {
+                        id: monthLabel
+                        x: 14; y: 12
+                        text: Qt.locale("en_GB").toString(DateTime.clock.date, "MMMM").toLowerCase()
+                        color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 15; font.weight: Font.DemiBold
+                    }
+                    GridLayout {
+                        id: weekGrid
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 }
+                        columns: 7
+                        rowSpacing: 6
+                        columnSpacing: 4
+                        Repeater {
+                            model: ["m", "t", "w", "t", "f", "s", "s"]
+                            delegate: Text {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: modelData
+                                color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
+                            }
+                        }
+                        Repeater {
+                            model: 7
+                            delegate: Item {
+                                id: day
+                                required property int index
+                                readonly property date today: DateTime.clock.date
+                                readonly property int offset: index - ((today.getDay() + 6) % 7)
+                                readonly property date d: new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
+                                Layout.fillWidth: true
+                                implicitHeight: 26
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 26; height: 26; radius: 13
+                                    color: day.offset === 0 ? Mochi.ink : "transparent"
+                                }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: day.d.getDate()
+                                    color: day.offset === 0 ? Mochi.paper : Mochi.ink
+                                    font.family: Mochi.font; font.pixelSize: 13
+                                    font.weight: day.offset === 0 ? Font.DemiBold : Font.Normal
+                                }
                             }
                         }
                     }
