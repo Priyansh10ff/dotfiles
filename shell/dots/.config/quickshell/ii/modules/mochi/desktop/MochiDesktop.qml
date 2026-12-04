@@ -1,8 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import qs
 import qs.services
@@ -10,54 +8,11 @@ import qs.modules.common
 import qs.modules.mochi
 
 // K01 desktop widgets, drawn on the bottom layer (under windows, click-through):
-// big clock with "pm" in alert, date + weather, "up next" card, and the mascot (K10).
+// big clock with "pm" in alert, date + weather, the GitHub card (N04) and the mascot (K10).
 // Positions follow the 1440x900 board, scaled to the screen.
 Scope {
     id: root
     readonly property bool night: MochiDayNight.isNight // starts the day/night wallpaper switch
-
-    // ~/.local/share/mochi/upnext.json: { "leetcodeDone": bool, "items": [{ title, time, place }] }
-    // time is "YYYY-MM-DDTHH:MM" (or "HH:MM" for today). No accounts, no network.
-    property var upnext: ({ leetcodeDone: false, items: [] })
-    FileView {
-        id: upFile
-        path: `${Quickshell.env("HOME")}/.local/share/mochi/upnext.json`
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: {
-            try { root.upnext = JSON.parse(upFile.text()); }
-            catch (e) { console.warn("[mochi] upnext.json:", e); }
-        }
-    }
-
-    function parseTime(t) {
-        if (/^\d{1,2}:\d{2}$/.test(t)) {
-            const d = new Date(DateTime.clock.date);
-            const [h, m] = t.split(":").map(Number);
-            d.setHours(h, m, 0, 0);
-            return d;
-        }
-        return new Date(t);
-    }
-    function fmt12(d) {
-        const h = d.getHours(), m = d.getMinutes();
-        return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "pm" : "am"}`;
-    }
-    readonly property var nextItem: {
-        const now = DateTime.clock.date;
-        const items = (upnext.items ?? []).map(i => Object.assign({}, i, { when: parseTime(i.time) }))
-            .filter(i => !isNaN(i.when) && i.when >= now)
-            .sort((a, b) => a.when - b.when);
-        return items[0] ?? null;
-    }
-    function whenText(d) {
-        const now = DateTime.clock.date;
-        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - day) / 86400000);
-        const prefix = diff === 0 ? "" : diff === 1 ? "tomorrow " : Qt.locale().toString(d, "dddd ").toLowerCase();
-        return prefix + fmt12(d);
-    }
 
     // wttr.in weather code → words
     function weatherWords(code) {
@@ -103,6 +58,7 @@ Scope {
 
             // Clock + date/weather
             Column {
+                id: clockCol
                 x: 80 * win.s
                 y: 64 * win.s
                 spacing: 6 * win.s
@@ -130,64 +86,19 @@ Scope {
                 }
             }
 
-            // Up next
-            MochiCard {
-                x: 1040 * win.s
-                y: 70 * win.s
-                width: 320 * win.s
-                radius: 22 * win.s
-                shadow: 5 * win.s
-                implicitHeight: upCol.implicitHeight + 36 * win.s + Mochi.border * 2 + shadow
-                ColumnLayout {
-                    id: upCol
-                    anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 20 * win.s + Mochi.border; rightMargin: 20 * win.s; topMargin: 18 * win.s + Mochi.border }
-                    spacing: 10 * win.s
-                    Text {
-                        text: "up next"
-                        color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 14 * win.s; font.weight: Font.Medium
-                    }
-                    UpRow {
-                        bar: Mochi.accent
-                        title: root.nextItem?.title ?? "nothing planned"
-                        sub: root.nextItem ? [root.whenText(root.nextItem.when), root.nextItem.place].filter(x => x).join(" · ") : "edit ~/.local/share/mochi/upnext.json"
-                    }
-                    UpRow {
-                        bar: root.upnext.leetcodeDone ? Mochi.mint : Mochi.butter
-                        title: "daily leetcode"
-                        sub: root.upnext.leetcodeDone ? "done" : "not done yet"
-                    }
-                }
-                component UpRow: RowLayout {
-                    id: up
-                    property color bar
-                    property string title
-                    property string sub
-                    Layout.fillWidth: true
-                    spacing: 12 * win.s
-                    Rectangle { implicitWidth: 10 * win.s; implicitHeight: 36 * win.s; radius: 5 * win.s; color: up.bar }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Text {
-                            Layout.fillWidth: true
-                            text: up.title; elide: Text.ElideRight
-                            color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 17 * win.s; font.weight: Font.DemiBold
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: up.sub; elide: Text.ElideRight
-                            color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 14 * win.s
-                        }
-                    }
-                }
-            }
-
-            // GitHub contributions (N04), centred below the clock row
+            // GitHub contributions (N04): left edge on the clock's margin, top ~58% down.
+            // Kept 40px above the wallpaper's bottom-left mochis (their tops are at 85.4%
+            // of the height in both wallpapers) and the taskbar pill (64px + its 22px bottom gap), and
+            // never above the clock/date. Card width 760*s ends left of the mascot (1060*s).
             MochiGithubCard {
                 id: githubCard
+                readonly property real clear: 40
                 s: win.s
-                x: (win.width - width) / 2
-                y: 330 * win.s
+                x: clockCol.x
+                y: Math.max(clockCol.y + clockCol.height + clear,
+                    Math.min(win.height * 0.58,
+                             win.height * 0.854 - clear - height,
+                             win.height - (64 + 22) - clear - height))
             }
 
             // Mascot (K10 moods) with a soft floor shadow, breathing gently

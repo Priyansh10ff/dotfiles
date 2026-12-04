@@ -217,7 +217,6 @@ The SVG source for every mood is in `docs/mochi-kit/K10-Mascot.dc.html`.
 
 1. **Desktop widgets (K01):**
    - Big clock "9:41 pm" with "pm" in `#e07a6a`, plus the date and weather from `Weather` (e.g. "friday, 4 december · 24° and sunny").
-   - **"up next" card.** Decision: it reads `~/.local/share/mochi/upnext.json`, a list of `{ "title", "time", "place" }`, and shows the next one. Ship an example file. Also show a "daily leetcode · done / not done yet" line, driven by a `"leetcodeDone": true/false` field in the same file. No accounts, no network.
 2. **Mascot widget (K10)** on the desktop with all six moods and the triggers above. Use small, calm animations only.
 3. **Power menu (K06),** restyling `sessionScreen`:
    - "leaving already?" with a waving mochi

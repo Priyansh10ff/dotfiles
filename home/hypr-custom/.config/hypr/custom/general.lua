@@ -1,3 +1,9 @@
+-- Screen scale 1.25 (2560x1600 -> 2048x1280 logical). custom/general.lua loads after
+-- end-4's hyprland/general.lua, so this rule replaces its scale = 1 for every output.
+-- Nothing in mochi-apply or deploy-shell writes monitor settings; hyprctl reload re-reads this.
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1.25 })
+-- X11 apps render at 1x instead of being upscaled (blurry); end-4 sets it too, kept here on purpose.
+hl.config({ xwayland = { force_zero_scaling = true } })
 
 -- Title bars (hyprbars), Mochi style (docs/mochi-kit K11):
 -- paper bar inside the ink border, Fredoka title on the left,

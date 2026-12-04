@@ -39,7 +39,7 @@ Resume point: read this file top to bottom, then continue with the first part no
 - App fonts stay as end-4 set them (Google Sans Flex); Fredoka is for the shell UI per the brief.
 
 ### 3.1 / 3.2 Desktop widgets K01 + mascot K10 (done, verified)
-- `modules/mochi/desktop/MochiDesktop.qml` (bottom layer, click-through, every screen, board positions scaled to the screen): big 12h clock with "pm" in `#e07a6a`, "friday, 4 december · 26° and cloudy" (end-4 `Weather`, wttr.in by IP; GPS off to avoid its "no GPS" notification), "up next" card from `~/.local/share/mochi/upnext.json` (example shipped) with the daily leetcode line, mascot with mood caption.
+- `modules/mochi/desktop/MochiDesktop.qml` (bottom layer, click-through, every screen, board positions scaled to the screen): big 12h clock with "pm" in `#e07a6a`, "friday, 4 december · 26° and cloudy" (end-4 `Weather`, wttr.in by IP; GPS off to avoid its "no GPS" notification), mascot with mood caption.
 - `MochiMood`: sleepy / locked in (sysfs `runtime_status` every 5s) / happy snack (charging) / hungry (<15%, not plugged) / oh! (4s per notification, not in DND) / oops (10s after `~/.local/state/mochi/oops` changes, polled every 2s). Priority as in the brief. IPC: `qs ipc call mochi mood|gpu|poke <oh|oops>`.
 - Animations: slow 3.6s breathing, small hop on mood change.
 - end-4's wallpaper moved to the Background layer (one-line `// Mochi:` edit in `Background.qml`) so the widgets draw above it; end-4's own desktop clock/weather widgets switched off in `config-overrides.json`.
@@ -182,12 +182,12 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `modules/mochi/MochiDayNight.qml` (singleton, started from `MochiDesktop.qml`): checks on start, every minute and whenever Weather data changes. Day = sunrise..sunset from end-4's `Weather` (wttr.in astronomy, today 6:37 / 18:02), fallback 06:30 / 18:30 when weather has nothing. Sets `Config.options.background.wallpaperPath` to `wallpaper-desktop.png` / `wallpaper-night-desktop.png`, **only** when the current wallpaper is one of the four Mochi files. IPC `mochiDayNight check|status`.
 - Transition: end-4's Background has none for a wallpaper change (only size animations), so it just swaps. Matugen stays off (`enableAppsAndShell: false`); setting `wallpaperPath` doesn't run end-4's switchwall (only its picker does). `colors.json` untouched.
 - `mochi-apply`: when it falls back to a Mochi wallpaper (none set, or a Mochi one set) it picks day/night by the clock (06:30-18:30); a wallpaper picked in end-4's picker is kept.
-- Verified with a temporary fake-time IPC (removed afterwards, `grep` finds no trace): 12:00 -> day, 6:36 -> night, 6:37 -> day, 18:01 -> day, 18:02 -> night; screenshots of both on an empty workspace with the clock, up next and mascot on top: all readable on the night one. A non-Mochi wallpaper stayed untouched through a faked switch. `mochi-apply` at 22:2x chose the night wallpaper. `qs log` clean, configerrors empty.
+- Verified with a temporary fake-time IPC (removed afterwards, `grep` finds no trace): 12:00 -> day, 6:36 -> night, 6:37 -> day, 18:01 -> day, 18:02 -> night; screenshots of both on an empty workspace with the clock and mascot on top: all readable on the night one. A non-Mochi wallpaper stayed untouched through a faked switch. `mochi-apply` at 22:2x chose the night wallpaper. `qs log` clean, configerrors empty.
 
 ### V3-3. GitHub contributions card (done, verified)
 - `modules/mochi/MochiGithub.qml` (data singleton): `curl` of `https://github.com/users/priyansh10ff/contributions` from a `Process` (no token, no API). Parses each `<td data-date data-level>` plus its `<tool-tip>` count, and the total from the "N contributions in the last year" heading. Cache `~/.cache/mochi/github.json` (the cleanup script keeps `~/.cache/mochi`), loaded at start so the card fills before the network answers. Refresh every 30 min; after a failed fetch it keeps the old data and retries every 2 min; also refetches 5 s after end-4's `Network` service goes back online. Streak = consecutive days with level > 0 ending today (or yesterday if today has none yet). IPC `mochiGithub refresh|status`.
 - `modules/mochi/desktop/MochiGithubCard.qml` (N04, board sizes x desktop scale): paper `MochiCard`, 3px ink border, radius 28, 8px hard shadow, Fredoka. Header "github · priyansh10ff" (+ "· updated Xh ago" when the data is stale or the last fetch failed), butter "N day streak" chip, dough "N this year" chip. 53x7 heatmap, 10px cells, 2px gaps, levels #efe0d4 / #ffd9d0 / #ffb3a7 / #f08f7f / #d9604f, Sunday-first weeks like GitHub. Month labels under it at the column where each month starts (at least 8 columns apart, as on the board), less->more legend right. Hovering a cell outlines it and shows a Mochi tooltip "11 contributions · 4 dec"; clicking the card opens github.com/priyansh10ff (`xdg-open`).
-- Placement: centred horizontally, y 330 on the 1440x900 board (x 676-1885, y 587-928 on this 2560x1600 screen): below the clock/date (ends ~y 470) and up next, left of and above the mascot, far above the taskbar. The desktop layer stays click-through everywhere except the card (`mask: Region { item: githubCard }`).
+- Placement: first centred below the clock row; moved in the scale round below (left-aligned with the clock, ~58% down). The desktop layer stays click-through everywhere except the card (`mask: Region { item: githubCard }`).
 - Verified: numbers match the page parsed separately in Python (370 days, sum of tooltip counts 831 = heading 831, 4 dec = 11 contributions at level 2, streak 1 because 3 dec is 0); screenshot on the night wallpaper; tooltip text/style checked with a temporarily forced hover (the warped cursor and your real mouse fought, see below), all debug code removed; after a qs restart the cached data is there within 1 s and the fresh fetch replaces it ~1.5 s later. `qs log`: only end-4's own two old warnings (Translation C.json, ToolbarTabBar), nothing from Mochi.
 - Not tested live: the offline "updated Xh ago" path (I can't take the network down without sudo); the logic is the same timestamp the cache stores.
 - Note: you were using the mouse while I tested, so hover was checked with a forced cell rather than by pointing. Worth one real hover over a cell.
@@ -196,6 +196,12 @@ Resume point: read this file top to bottom, then continue with the first part no
 - README: cleanup scripts in the layout table and an optional "disk cleanup" block under Install; desktop line mentions the GitHub card and day/night wallpaper.
 - `packages/pacman.txt` re-exported (`kvantum` was missing). Both lists will shrink once `mochi-cleanup.sh` runs; re-export them then (`pacman -Qqen`, `pacman -Qqem`).
 - gitleaks: no leaks (all commits). `hyprctl configerrors` empty. `.prismor` untouched.
+
+### Scale 1.25, "up next" removed, GitHub card moved (done, verified)
+- `custom/general.lua`: `hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1.25 })` after end-4's `scale = 1` rule (custom loads later, so it wins) and `xwayland.force_zero_scaling = true` (end-4 already had it; kept explicit). Logical screen is now 2048x1280. No `monitors.lua` (nwg-displays) exists to override it. Scale stayed 1.25 through `deploy-shell`, `mochi-apply` (it runs `hyprctl reload`) and another `hyprctl reload`; configerrors empty.
+- "up next" removed: the card, its `UpRow` component, the `upnext.json` reader and its time helpers in `MochiDesktop.qml` (it had no separate loader; the unused Layouts/Io imports went too), and the example `~/.local/share/mochi/upnext.json` (`git rm`; it's still in history). Mentions dropped from MOCHI.md, README and this log.
+- GitHub card: `x` = the clock column's `x` (80/1440 of the width), `y` = 58% of the height, clamped so it stays 40px above the wallpaper's bottom-left mochis (their tops are at 85.4% of the height in both wallpapers), 40px above the taskbar pill (64 + 22px gap), and never above the clock. On 2048x1280: x 114-1081, y 742-1015 incl. shadow; ~78px above the mochis, ~180px above the taskbar, ~430px left of the mascot.
+- Checked at 1.25 with screenshots: desktop (clock, GitHub card, mascot), taskbar (auto-hide briefly turned off in config.json for the shot, file restored byte for byte), dashboard. `qs log`: nothing new (only end-4's two old warnings).
 
 ## Next (in order)
 - Nothing left in MOCHI-V3.md. You: run `sudo bash ~/dotfiles/scripts/mochi-cleanup.sh`, reboot, check login, then re-export `packages/*.txt`.
@@ -233,7 +239,7 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add Mochi launcher (K02) with pinned apps, recent files and quick maths; add mascot art and mood service`
 - `Add Mochi quick settings, notification centre, toasts and volume/brightness pop-up (K03/K04)`
 - `Fix GTK success colours in Mochi render.py`
-- `Add Mochi desktop widgets (K01): clock, weather, up next, mood-driven mascot and fish oops hook`
+- `Add Mochi desktop widgets (K01): clock, weather, mood-driven mascot and fish oops hook`
 - `Add Mochi power menu (K06) with boot-to-Windows helper`
 - `Add Mochi Alt+Tab window switcher (K05)`
 - `Add Mochi lock screen (K07) on top of end-4's lock logic`
@@ -251,3 +257,4 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add Mochi day/night wallpaper switch (sunrise/sunset from weather) with a night desktop wallpaper`
 - `Add N04 GitHub contributions card to the Mochi desktop (cached heatmap, streak, tooltips)`
 - `Update README, package list and progress log for the Mochi V3 round`
+- `Set screen scale to 1.25, remove the up next widget, move the GitHub card under the clock`
