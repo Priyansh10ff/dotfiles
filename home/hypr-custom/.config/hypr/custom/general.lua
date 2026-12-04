@@ -12,3 +12,4 @@ if hl.plugin and hl.plugin.hyprbars then
     hl.plugin.hyprbars.add_button({ bg_color = "rgba(ffffff22)", fg_color = "rgb(ffffff)", size = 16, icon = "—",
         action = [[hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:special", follow = false })']] })
 end
+require("custom.mochi")

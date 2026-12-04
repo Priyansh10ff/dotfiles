@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Apply the Mochi theme on top of end-4 (illogical-impulse).
+# Re-run after changing wallpaper from end-4's picker, since that regenerates colors.
+set -euo pipefail
+
+M="$HOME/.local/share/mochi"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated"
+CFG="$HOME/.config/illogical-impulse/config.json"
+
+fc-cache -f "$HOME/.local/share/fonts" >/dev/null
+
+if [ -f "$CFG" ] && command -v jq >/dev/null; then
+    tmp="$(mktemp)"
+    jq --arg wp "$M/wallpaper.png" '
+        .background.wallpaperPath = $wp
+        | .appearance.fonts.main = "Fredoka"
+        | .appearance.fonts.title = "Fredoka"
+        | .appearance.fonts.numbers = "Fredoka"
+        | .appearance.transparency.enable = false
+        | .appearance.extraBackgroundTint = false
+    ' "$CFG" > "$tmp"
+    cat "$tmp" > "$CFG"    # keeps the file (or symlink) in place
+    rm -f "$tmp"
+fi
+
+mkdir -p "$STATE/terminal"
+cp "$M/colors.json" "$STATE/colors.json"
+cp "$M/kitty-theme.conf" "$STATE/terminal/kitty-theme.conf"
+
+if pids="$(pidof kitty)"; then kill -SIGUSR1 $pids; fi
+hyprctl reload >/dev/null 2>&1 || true
+
+echo "mochi applied"
