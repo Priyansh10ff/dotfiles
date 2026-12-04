@@ -23,7 +23,7 @@ import qs.modules.ii.overlay
 import qs.modules.ii.verticalBar
 import qs.modules.ii.wallpaperSelector
 import qs.modules.mochi.taskbar
-import qs.modules.mochi.topbar // Mochi
+import qs.modules.mochi.dashboard // Mochi
 import qs.modules.mochi.launcher
 import qs.modules.mochi.panels
 import qs.modules.mochi.desktop
@@ -33,7 +33,7 @@ import qs.modules.mochi.lock
 
 Scope {
     PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTaskbar {} } // Mochi: was Bar {}
-    PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTopBar {} } // Mochi: top bar, reveals at the top edge
+    PanelLoader { component: MochiDashboard {} } // Mochi: N01 top-centre hover dashboard (Super+H)
     PanelLoader { component: Background {} }
     PanelLoader { component: MochiSwitcher {} } // Mochi: K05 Alt+Tab
     PanelLoader { component: MochiDesktop {} }

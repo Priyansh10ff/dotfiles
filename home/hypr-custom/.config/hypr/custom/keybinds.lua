@@ -15,3 +15,6 @@ hl.bind("ALT + Tab", hl.dsp.global("quickshell:altTabNext"), { description = "Wi
 hl.bind("ALT + SHIFT + Tab", hl.dsp.global("quickshell:altTabPrev"), { description = "Window: Switch back" })
 hl.bind("ALT_L", hl.dsp.global("quickshell:altTabCommit"), { ignore_mods = true, transparent = true, release = true })
 hl.bind("ALT_R", hl.dsp.global("quickshell:altTabCommit"), { ignore_mods = true, transparent = true, release = true })
+
+-- Mochi: top-centre dashboard (N01). Super+W is the browser in end-4, so the dashboard uses Super+H.
+hl.bind("SUPER + H", hl.dsp.global("quickshell:mochiDashboardToggle"), { description = "Mochi: dashboard" })
