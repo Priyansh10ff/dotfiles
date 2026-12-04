@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K09 Mochi boot menu</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; position: relative; overflow: hidden; background-color: #f7e9de; background-image: radial-gradient(rgba(120,80,60,0.07) 1px, transparent 1.5px); background-size: 6px 6px; font-family: 'Fredoka', sans-serif; color: #4a3530">
+
+  <div style="position: absolute; left: 0; right: 0; top: 110px; display: flex; flex-direction: column; align-items: center; gap: 6px">
+    <span style="font-size: 44px; font-weight: 600">good evening</span>
+    <span style="font-size: 18px; color: #8a6f66">where are we going today?</span>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; top: 250px; display: flex; justify-content: center; gap: 60px">
+    <button style="width: 320px; height: 320px; border-radius: 40px; border: 3px solid #4a3530; background: #fffaf5; color: #4a3530; box-shadow: 0 10px 0 #4a3530; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px">
+      <span style="width: 130px; height: 130px; border-radius: 34px; border: 3px dashed #c9b2a6; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #8a6f66">[arch logo]</span>
+      <span style="font-size: 28px; font-weight: 600">arch linux</span>
+    </button>
+    <button style="width: 320px; height: 320px; border-radius: 40px; border: 3px solid #4a3530; background: {{accent}}; color: #4a3530; box-shadow: 0 10px 0 #4a3530; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; outline: 6px solid #fffaf5; outline-offset: 8px">
+      <span style="width: 130px; height: 130px; border-radius: 34px; border: 3px dashed #4a3530; display: flex; align-items: center; justify-content: center; font-size: 14px">[windows logo]</span>
+      <span style="font-size: 28px; font-weight: 600">windows</span>
+    </button>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; top: 660px; display: flex; justify-content: center">
+    <div style="display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-radius: 28px; border: 3px solid #4a3530; background: #fffaf5; box-shadow: 0 5px 0 #4a3530; font-size: 17px; font-weight: 500">
+      <span>windows starts in</span>
+      <span style="width: 44px; height: 44px; border-radius: 50%; border: 3px solid #4a3530; background: #ffe8a3; display: flex; align-items: center; justify-content: center; font-weight: 600">30</span>
+      <span style="color: #8a6f66">← → to pick · enter to go</span>
+    </div>
+  </div>
+
+  <svg style="position: absolute; left: 1210px; top: 700px" width="170" height="140" viewBox="0 0 170 140" role="img" aria-label="Mochi peeking from the corner">
+    <path d="M10 140 C 6 70 40 22 85 22 C 130 22 164 70 160 140 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="4"></path>
+    <circle cx="66" cy="76" r="6" fill="#4a3530"></circle><circle cx="104" cy="76" r="6" fill="#4a3530"></circle>
+    <path d="M76 94 q 9 8 18 0" fill="none" stroke="#4a3530" stroke-width="4" stroke-linecap="round"></path>
+    <ellipse cx="48" cy="94" rx="10" ry="6" fill="{{accent}}"></ellipse><ellipse cx="122" cy="94" rx="10" ry="6" fill="{{accent}}"></ellipse>
+  </svg>
+
+  <div style="position: absolute; left: 40px; bottom: 34px; font-size: 14px; color: #8a6f66">refind · mochi theme · logos come from the real os icons</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#ffb3a7","options":["#ffb3a7","#ffd66b","#a8d8b9","#9cc7f0"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#ffb3a7' };
+  }
+}
+</script>
+</body>
+</html>

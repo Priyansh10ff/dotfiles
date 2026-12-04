@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K07 Mochi lock screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; position: relative; overflow: hidden; background-color: #f2dfd2; background-image: radial-gradient(rgba(120,80,60,0.08) 1px, transparent 1.5px); background-size: 6px 6px; font-family: 'Fredoka', sans-serif; color: #4a3530; display: flex; flex-direction: column; align-items: center">
+
+  <span style="margin-top: 90px; font-size: 22px; font-weight: 500; color: #8a6f66">friday, 4 december</span>
+  <span style="font-size: 200px; font-weight: 600; line-height: 0.95; letter-spacing: -6px">9:41<span style="font-size: 56px; letter-spacing: 0; color: #e07a6a"> pm</span></span>
+
+  <svg style="margin-top: 20px" width="260" height="190" viewBox="0 0 260 190" role="img" aria-label="Mochi asleep under a blanket">
+    <ellipse cx="130" cy="180" rx="110" ry="9" fill="rgba(74,53,48,0.10)"></ellipse>
+    <path d="M26 160 C 18 84 70 26 130 26 C 190 26 242 84 234 160 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="5"></path>
+    <path d="M86 98 q 12 10 24 0" fill="none" stroke="#4a3530" stroke-width="5" stroke-linecap="round"></path>
+    <path d="M150 98 q 12 10 24 0" fill="none" stroke="#4a3530" stroke-width="5" stroke-linecap="round"></path>
+    <ellipse cx="78" cy="118" rx="13" ry="7" fill="{{accent}}"></ellipse><ellipse cx="182" cy="118" rx="13" ry="7" fill="{{accent}}"></ellipse>
+    <path d="M14 140 C 70 122 190 122 246 140 L 246 172 C 190 184 70 184 14 172 Z" fill="#cfe3f5" stroke="#4a3530" stroke-width="5" stroke-linejoin="round"></path>
+    <path d="M40 150 h 20 M80 146 h 20 M120 145 h 20 M160 146 h 20 M200 150 h 20" stroke="#4a3530" stroke-width="3" stroke-linecap="round" opacity="0.4"></path>
+  </svg>
+
+  <form aria-label="Unlock" style="margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 12px">
+    <span style="font-size: 18px; font-weight: 600">priyansh</span>
+    <label style="display: flex; align-items: center; gap: 10px; width: 360px; height: 58px; padding: 0 8px 0 22px; box-sizing: border-box; background: #fffaf5; border: 3px solid #4a3530; border-radius: 29px; box-shadow: 0 5px 0 #4a3530">
+      <span style="position: absolute; width: 1px; height: 1px; overflow: hidden">Password</span>
+      <span style="flex: 1; display: flex; gap: 8px"><span style="width: 12px; height: 12px; border-radius: 50%; background: #4a3530"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #4a3530"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #4a3530"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #4a3530"></span><span style="width: 12px; height: 12px; border-radius: 50%; background: #e5d2c4"></span></span>
+      <button type="submit" aria-label="Unlock" style="width: 42px; height: 42px; border-radius: 50%; border: 3px solid #4a3530; background: {{accent}}; color: #4a3530; font-weight: 600; font-size: 18px">→</button>
+    </label>
+    <span style="font-size: 14px; color: #8a6f66">type to wake mochi up</span>
+  </form>
+
+  <div style="position: absolute; left: 40px; bottom: 34px; display: flex; gap: 10px; font-size: 14px">
+    <span style="padding: 8px 14px; border-radius: 18px; border: 3px solid #4a3530; background: #fffaf5">82% · charging</span>
+    <span style="padding: 8px 14px; border-radius: 18px; border: 3px solid #4a3530; background: #fffaf5">wi-fi · home-5g</span>
+  </div>
+  <div style="position: absolute; right: 40px; bottom: 34px; display: flex; gap: 12px; align-items: center; padding: 8px 10px 8px 16px; border-radius: 26px; border: 3px solid #4a3530; background: #fffaf5">
+    <span style="width: 32px; height: 32px; border-radius: 8px; background: #cfe8d4; border: 2px solid #4a3530"></span>
+    <span style="font-size: 14px"><b>[Track title]</b> · [Artist]</span>
+    <button aria-label="Pause" style="width: 34px; height: 34px; border-radius: 50%; border: 3px solid #4a3530; background: #ffe8a3; color: #4a3530; font-size: 10px; font-weight: 600">❚❚</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#ffb3a7","options":["#ffb3a7","#ffd66b","#a8d8b9","#9cc7f0"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#ffb3a7' };
+  }
+}
+</script>
+</body>
+</html>
