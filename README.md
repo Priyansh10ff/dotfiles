@@ -48,8 +48,9 @@ Re-run `mochi-apply` after changing the wallpaper from end-4's picker.
 
 ### What Mochi changes
 
-- **Top bar** (hidden; touch the top edge: window title, media, cpu/ram, gpu)
-- **Taskbar** (pill, auto-hides), **launcher** (Super), **quick settings**, **notification centre** (click the clock), toasts, volume/brightness pop-up
+- **Dashboard** (hover the accent tab at the top centre, or Super+H): home, media (vinyl + visualizer), performance (cpu, intel/nvidia gpu, memory, battery, storage), weather
+- **Taskbar** (pill, auto-hides, Arch logo launcher), **quick settings** (click the status line), **notification centre** (click the clock), toasts, volume/brightness pop-up
+- **Launcher** with tabs: apps (Super), clipboard history with pins and image thumbnails (Super+V), emoji picker (Super+.); Tab switches tabs. Emoji names come from `scripts/make-mochi-emoji.py`
 - **Desktop**: clock, weather, "up next" card (`~/.local/share/mochi/upnext.json`), a mascot whose mood follows the laptop (sleepy, locked in when the NVIDIA GPU is awake, happy while charging, hungry on low battery, oh on a notification, oops when a `paru`/`git`/`make`... command fails in fish)
 - **Power menu** (with a "windows" tile that reboots once into Windows), **Alt+Tab** switcher, **lock screen**
 - **SDDM** login and **rEFInd** boot themes, **VS Code** "Mochi" theme, GTK/Qt/kitty colours
