@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Bongo mochi tick source (MOCHI-ALIVE A02).
+
+Prints one "." per key press on any real keyboard, and nothing else:
+no key codes, no key names, nothing stored, nothing logged.
+Key repeats and mouse/hotkey buttons are not counted.
+
+Needs read access to /dev/input/event* (the `input` group).
+Blocks in select(), so it uses no CPU while you aren't typing.
+Re-scans for keyboards every 30 s (plug/unplug).
+"""
+import os
+import re
+import select
+import struct
+import sys
+
+EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit: timeval, type, code, value
+EV_KEY = 0x01
+PRESS = 1
+KEY_A, KEY_Z_ROW_END, KEY_SPACE = 30, 50, 57  # letters live in 16..50
+SKIP_NAMES = ("ydotool",)  # synthetic typing
+
+
+def keyboards():
+    """event nodes whose KEY bitmap has the letter keys and space."""
+    try:
+        text = open("/proc/bus/input/devices").read()
+    except OSError:
+        return []
+    found = []
+    for block in text.split("\n\n"):
+        name = re.search(r'^N: Name="(.*)"$', block, re.M)
+        handlers = re.search(r"^H: Handlers=(.*)$", block, re.M)
+        keys = re.search(r"^B: KEY=(.*)$", block, re.M)
+        if not (name and handlers and keys):
+            continue
+        if any(s in name.group(1).lower() for s in SKIP_NAMES):
+            continue
+        words = keys.group(1).split()
+        bits = 0
+        for w in words:  # most significant word first, 64-bit words
+            bits = (bits << 64) | int(w, 16)
+        if all(bits >> k & 1 for k in (KEY_A, 31, 32, KEY_Z_ROW_END, KEY_SPACE)):
+            ev = re.search(r"\bevent(\d+)\b", handlers.group(1))
+            if ev:
+                found.append(f"/dev/input/event{ev.group(1)}")
+    return found
+
+
+def main():
+    fds = {}
+    out = sys.stdout
+    while True:
+        wanted = set(keyboards())
+        for path in list(fds):
+            if path not in wanted:
+                os.close(fds.pop(path))
+        for path in wanted - set(fds):
+            try:
+                fds[path] = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                pass  # no permission (not in `input` yet) or gone
+        if not fds:
+            select.select([], [], [], 30)
+            continue
+        by_fd = {fd: path for path, fd in fds.items()}
+        ready, _, _ = select.select(list(by_fd), [], [], 30)
+        for fd in ready:
+            try:
+                data = os.read(fd, EVENT.size * 64)
+            except OSError:
+                os.close(fd)
+                fds.pop(by_fd[fd], None)
+                continue
+            presses = 0
+            for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, etype, code, value = EVENT.unpack_from(data, i)
+                if etype == EV_KEY and value == PRESS and code < 0x100:  # keys, not BTN_*
+                    presses += 1
+            if presses:
+                out.write("." * presses + "\n")
+                out.flush()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, BrokenPipeError):
+        pass
