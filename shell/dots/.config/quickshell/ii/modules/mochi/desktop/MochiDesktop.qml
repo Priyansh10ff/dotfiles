@@ -32,20 +32,31 @@ Scope {
         return `${t.replace("°C", "°").replace("°F", "°")} and ${weatherWords(Weather.data.wCode)}`;
     }
 
+    readonly property string gpuWords: MochiMood.gpuAwake ? "gpu is awake, locked in" : "gpu is napping"
     readonly property var captions: ({
         "sleepy": "gpu is napping",
         "lockedin": "gpu is awake, locked in",
         "happy": "charging, yum",
         "hungry": "battery low, feed me",
         "oh": "oh! something new",
-        "oops": "that didn't work"
+        "oops": "that didn't work",
+        "dance": "bopping along",
+        "dizzy": "whoa, dizzy",
+        "yawn": "*yawn*",
+        "nap": MochiMood.gpuAwake ? "napping · gpu is awake" : "napping · gpu too",
+        "watch": gpuWords
     })
+    readonly property string caption: captions[MochiMood.mood] ?? ""
 
     Variants {
         model: Quickshell.screens
+        Scope {
+        id: screenScope
+        required property ShellScreen modelData
+        readonly property real s: modelData.width / 1440
         PanelWindow {
             id: win
-            required property ShellScreen modelData
+            readonly property ShellScreen modelData: screenScope.modelData
             screen: modelData
             readonly property real s: width / 1440
             WlrLayershell.namespace: "quickshell:mochiDesktop"
@@ -101,52 +112,48 @@ Scope {
                              win.height - (64 + 22) - clear - height))
             }
 
-            // Mascot (K10 moods) with a soft floor shadow, breathing gently
-            Item {
+        }
+
+        // Mascot in its own small window: its animations redraw only this surface, not the
+        // whole desktop layer (clock, GitHub card). Bottom layer, click-through.
+        PanelWindow {
+            id: mascotWin
+            readonly property real s: screenScope.s
+            screen: screenScope.modelData
+            WlrLayershell.namespace: "quickshell:mochiMascot"
+            WlrLayershell.layer: WlrLayer.Bottom
+            exclusionMode: ExclusionMode.Ignore
+            color: "transparent"
+            anchors { top: true; left: true }
+            // A06 wake-up: starts at the bottom centre (where the boot/login mochi sat), hops home
+            property real mx: MochiWake.waving ? (screen.width - 300 * s) / 2 : 1060 * s
+            property real my: MochiWake.waving ? screen.height - 280 * s : 470 * s
+            Behavior on mx { NumberAnimation { duration: 650; easing.type: Easing.InOutQuad } }
+            Behavior on my { NumberAnimation { duration: 650; easing.type: Easing.InBack; easing.overshoot: 2.2 } }
+            margins { left: mx; top: my }
+            implicitWidth: 300 * s
+            implicitHeight: 280 * s
+            mask: Region {}
+            visible: !GlobalStates.screenLocked
+
+            // Mascot: A01 living mochi (K10 moods underneath)
+            MochiMascot {
                 id: mascotBox
-                x: 1060 * win.s
-                y: 470 * win.s
-                width: 300 * win.s
-                height: 240 * win.s
-                Rectangle { // floor shadow, as on the board (ink at 10%)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: parent.height * 0.89
-                    width: parent.width * 0.8
-                    height: parent.height * 0.1
-                    radius: height / 2
-                    color: Qt.rgba(74 / 255, 53 / 255, 48 / 255, 0.10)
-                }
-                MochiSvg {
-                    id: mascot
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: parent.height * 0.08
-                    width: parent.width * 0.92
-                    height: width * 150 / 190
-                    svg: MochiArt.moods[MochiMood.mood]
-                    transformOrigin: Item.Bottom
-                    // calm breathing; a tiny hop when the mood changes
-                    SequentialAnimation on scale {
-                        loops: Animation.Infinite
-                        running: win.visible
-                        NumberAnimation { from: 1.0; to: 1.025; duration: 1800; easing.type: Easing.InOutSine }
-                        NumberAnimation { from: 1.025; to: 1.0; duration: 1800; easing.type: Easing.InOutSine }
-                    }
-                    Behavior on svg {
-                        SequentialAnimation {
-                            NumberAnimation { target: mascot; property: "anchors.bottomMargin"; to: mascotBox.height * 0.14; duration: 120; easing.type: Easing.OutQuad }
-                            PropertyAction {}
-                            NumberAnimation { target: mascot; property: "anchors.bottomMargin"; to: mascotBox.height * 0.08; duration: 180; easing.type: Easing.OutBounce }
-                        }
-                    }
-                }
+                s: mascotWin.s
+                screen: screenScope.modelData
+                origin: Qt.point(mascotWin.mx, mascotWin.my)
+                width: 300 * mascotWin.s
+                height: 240 * mascotWin.s
             }
             Text {
                 anchors.horizontalCenter: mascotBox.horizontalCenter
-                y: 722 * win.s
-                text: root.captions[MochiMood.mood] ?? ""
-                color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 15 * win.s
+                y: 252 * mascotWin.s
+                visible: !(MochiConfig.mochiHideInFullscreen && MochiConfig.fullscreen) && !MochiWake.waving
+                    && mascotWin.my === 470 * mascotWin.s
+                text: root.caption
+                color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 15 * mascotWin.s
             }
+        }
         }
     }
 }

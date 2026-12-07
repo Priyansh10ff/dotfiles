@@ -30,6 +30,9 @@ import qs.modules.mochi.desktop
 import qs.modules.mochi.power
 import qs.modules.mochi.switcher
 import qs.modules.mochi.lock
+import qs.modules.mochi // Mochi: MochiConfig switches (MOCHI-ALIVE)
+import qs.modules.mochi.bongo
+import qs.modules.mochi.shots
 
 Scope {
     PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTaskbar {} } // Mochi: was Bar {}
@@ -37,6 +40,8 @@ Scope {
     PanelLoader { component: Background {} }
     PanelLoader { component: MochiSwitcher {} } // Mochi: K05 Alt+Tab
     PanelLoader { component: MochiDesktop {} }
+    PanelLoader { extraCondition: MochiConfig.bongo; component: MochiBongo {} } // Mochi: A02 bongo mochi
+    PanelLoader { extraCondition: MochiConfig.cameraScreenshot; component: MochiShotsUi {} } // Mochi: A08 camera screenshot stack
     PanelLoader { component: MochiLockPreview {} } // Mochi: lock screen preview (IPC, for screenshots) // Mochi: K01 desktop widgets + mascot
     PanelLoader { component: Cheatsheet {} }
     PanelLoader { extraCondition: Config.options.dock.enable; component: Dock {} }

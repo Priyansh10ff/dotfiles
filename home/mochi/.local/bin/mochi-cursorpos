@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Pointer position for the living mochi's eyes (MOCHI-ALIVE A01).
+
+Asks Hyprland's request socket for `j/cursorpos` 8 times a second and prints
+"x y" only when the pointer moved. The shell starts this only while mochi is
+visible and watching, and stops it otherwise.
+"""
+import json
+import os
+import socket
+import sys
+import time
+
+PATH = os.path.join(os.environ["XDG_RUNTIME_DIR"], "hypr",
+                    os.environ["HYPRLAND_INSTANCE_SIGNATURE"], ".socket.sock")
+
+
+def cursor():
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+        s.connect(PATH)
+        s.sendall(b"j/cursorpos")
+        data = b""
+        while chunk := s.recv(256):
+            data += chunk
+    p = json.loads(data)
+    return int(p["x"]), int(p["y"])
+
+
+def main():
+    last = None
+    while True:
+        try:
+            pos = cursor()
+            if pos != last:
+                sys.stdout.write(f"{pos[0]} {pos[1]}\n")
+                sys.stdout.flush()
+                last = pos
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(0.125)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, BrokenPipeError):
+        pass

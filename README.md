@@ -46,6 +46,13 @@ sudo bash ~/dotfiles/scripts/mochi-root.sh   # then reboot
 sudo bash ~/dotfiles/scripts/mochi-root-undo.sh   # to undo
 ```
 
+Optional boot splash (Plymouth "mochi opens one eye"). It snapshots first, backs up `mkinitcpio.conf`, the linux preset and `refind.conf`, adds only the `plymouth` hook and `splash`, checks the rebuilt initramfs and restores everything by itself if anything fails. A "boot without splash (fallback initramfs)" sub-entry is added under Arch Linux in rEFInd (F2):
+
+```bash
+sudo bash ~/dotfiles/scripts/mochi-splash.sh        # after mochi-root.sh, then reboot
+sudo bash ~/dotfiles/scripts/mochi-splash-undo.sh   # to undo
+```
+
 Re-run `mochi-apply` after changing the wallpaper from end-4's picker.
 
 Optional disk cleanup (removes KDE Plasma apps, caches, old setup folders and old Timeshift snapshots; it shows the plan and asks once):
@@ -65,6 +72,20 @@ sudo bash ~/dotfiles/scripts/mochi-cleanup-undo.sh   # reinstalls the removed pa
 - **SDDM** login and **rEFInd** boot themes, **VS Code** "Mochi" theme, GTK/Qt/kitty colours
 - **Mochi icons** (K12 folders, GTK + Qt) and a **Kvantum** Qt style (pill buttons, ink outlines); generators in `scripts/make-mochi-icons.py` and `scripts/make-mochi-kvantum.py`
 - Windows-style shortcuts stay: Alt+F4, Super+D, Ctrl+Alt+T, Alt+Tab
+
+### Mochi alive
+
+Every piece can be switched off in `~/.config/mochi/config.json` (stowed from `home/mochi`; all on by default). Animations run only while visible and pause in fullscreen, while locked and on power-saver.
+
+- **Squishy windows** (`squishyWindows`): windows pop in with a little overshoot, close with a squish, slide with a bounce
+- **Workspace flavours** (`flavours`): peach, custard, matcha, blueberry; the accent follows the workspace
+- **Living mochi** (`livingMochi`, `mochiWatchCursor`, `mochiDance`, `mochiDizzy`, `mochiNaps`, `mochiHideInFullscreen`): watches the pointer, dances to music, yawns and naps when idle, sinks in fullscreen
+- **Bongo mochi** (`bongo`): taps along while you type, with a wpm chip; the helper only counts key presses (needs the `input` group)
+- **Dynamic island** (`island`): the top tab grows for music, charging, screen recording (with a stop button), downloads and volume/brightness
+- **Live weather wallpaper** (`liveWallpaper`): sun, rain under an umbrella, drifting clouds, thunder, stars at night. Weather falls back to Open-Meteo when wttr.in is down (`~/.local/bin/mochi-weather`)
+- **Camera screenshot** (`cameraScreenshot`): Super+Shift+S gets a camera mochi, a flash and a shutter, and the shots wait in a stack (copy, save, edit, drag out)
+- **Lock screen guard** (`lockGuard`): mochi guards the lock screen, covers its eyes while you type and dozes off after 30s
+- **Wake-up** (`wakeUp`): sleeping mochi in rEFInd, opening one eye in the splash, yawning at the login, waving hello on the desktop
 
 ## Credits
 

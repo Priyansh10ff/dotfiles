@@ -41,7 +41,7 @@ Scope {
     }
 
     PanelWindow {
-        visible: GlobalStates.osdVolumeOpen && !GlobalStates.screenLocked
+        visible: GlobalStates.osdVolumeOpen && !GlobalStates.screenLocked && !MochiConfig.island // A03: the island shows it instead
         screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? null
         WlrLayershell.namespace: "quickshell:onScreenDisplay"
         WlrLayershell.layer: WlrLayer.Overlay

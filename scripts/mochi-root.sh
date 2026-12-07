@@ -4,8 +4,8 @@
 #
 # What it does (only adds files, plus swaps refind.conf after backing it up):
 #   0. Timeshift snapshot "before mochi root"
-#   1. SDDM:     /usr/share/sddm/themes/mochi/ + /etc/sddm.conf.d/50-mochi-theme.conf
-#   2. rEFInd:   /boot/efi/EFI/refind/themes/mochi/ + refind.conf from hosts/rog-arch
+#   1. SDDM:     /usr/share/sddm/themes/mochi/ (A06: stretch + yawn, greeting by time) + /etc/sddm.conf.d/50-mochi-theme.conf
+#   2. rEFInd:   /boot/efi/EFI/refind/themes/mochi/ (A06: mochi asleep under the tiles) + refind.conf from hosts/rog-arch
 #                (old one kept as refind.conf.before-mochi; the "void" theme stays installed)
 #   3. sudoers:  /etc/sudoers.d/50-mochi-efibootmgr (only "efibootmgr -n XXXX", for the boot-to-Windows button)
 #   4. udev:     /etc/udev/rules.d/91-mochi-charge-limit.rules (battery stops charging at 80%)
@@ -88,8 +88,13 @@ if [ -f "$ESP_REFIND/refind.conf" ]; then
         cp -p "$ESP_REFIND/refind.conf" "$ESP_REFIND/refind.conf.before-mochi"
         say "    backed up refind.conf -> refind.conf.before-mochi"
     fi
-    install -m 755 "$NEWCONF" "$ESP_REFIND/refind.conf"
-    say "    installed refind.conf (theme paths -> themes/mochi; timeout 30, Windows default, entries unchanged)"
+    if [ -d /var/backups/mochi-splash ]; then
+        # mochi-splash.sh added "splash" and a sub-entry to the live refind.conf: keep it
+        say "    boot splash installed: keeping the current refind.conf (theme files updated)"
+    else
+        install -m 755 "$NEWCONF" "$ESP_REFIND/refind.conf"
+        say "    installed refind.conf (theme paths -> themes/mochi; timeout 30, Windows default, entries unchanged)"
+    fi
 fi
 
 # ---- 3. sudoers for the boot-to-Windows button ---------------------------

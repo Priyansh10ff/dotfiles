@@ -2,10 +2,17 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Services.Mpris
 import qs.services
 
-// Mascot mood (K10), each driven by a real value.
-// Priority: oh! > oops > hungry > happy snack > locked in > sleepy.
+// Mascot mood (K10 + A01), each driven by a real value.
+// A01 (livingMochi on): awake by default, sleeps only when you're idle.
+//   oh! > oops > hungry > happy snack (5s after plugging in) > dizzy > dance > yawn/nap > watch.
+//   "locked in" (GPU awake) is shown as the headband + caption on top of whatever face is
+//   showing, not as its own face: this laptop's GPU never runtime-suspends, so as a face it
+//   would hide every lower reaction forever.
+// livingMochi off: the old K10 rule (charging = happy, GPU awake = locked in, else sleepy).
 Singleton {
     id: root
 
@@ -19,16 +26,50 @@ Singleton {
     readonly property bool hungry: Battery.available && Battery.percentage < 0.15 && !Battery.isPluggedIn
     readonly property bool charging: Battery.available && Battery.isCharging
 
+    readonly property bool living: MochiConfig.livingMochi
+
+    // happy snack: 5s right after the charger goes in
+    property bool snackActive: false
+    readonly property bool pluggedIn: Battery.available && Battery.isPluggedIn
+    onPluggedInChanged: if (pluggedIn) { snackActive = true; snackTimer.restart(); }
+    Timer { id: snackTimer; interval: 5000; onTriggered: root.snackActive = false }
+
+    // dizzy: 3s. No automatic trigger (window-shake detection needs heavy polling, see
+    // MOCHI-PROGRESS); reachable with `qs ipc -c ii call mochi poke dizzy`.
+    property bool dizzyActive: false
+    Timer { id: dizzyTimer; interval: 3000; onTriggered: root.dizzyActive = false }
+
+    // dance while any MPRIS player plays
+    readonly property bool musicPlaying: Mpris.players.values.some(p => p.isPlaying)
+    readonly property bool dancing: MochiConfig.mochiDance && musicPlaying
+
+    // idle: 3 min -> one yawn, 10 min -> asleep until input (ext-idle-notify via Quickshell)
+    property bool yawnActive: false
+    IdleMonitor {
+        id: idle3
+        enabled: MochiConfig.mochiNaps
+        timeout: 180
+        onIsIdleChanged: if (isIdle) { root.yawnActive = true; yawnTimer.restart(); }
+    }
+    IdleMonitor { id: idle10; enabled: MochiConfig.mochiNaps; timeout: 600 }
+    Timer { id: yawnTimer; interval: 2600; onTriggered: root.yawnActive = false }
+    readonly property bool napping: MochiConfig.mochiNaps && idle10.isIdle
+
     readonly property string mood: ohActive ? "oh"
         : oopsActive ? "oops"
         : hungry ? "hungry"
-        : charging ? "happy"
-        : gpuAwake ? "lockedin"
-        : "sleepy"
+        : !living ? (charging ? "happy" : gpuAwake ? "lockedin" : "sleepy")
+        : snackActive ? "happy"
+        : dizzyActive ? "dizzy"
+        : dancing ? "dance"
+        : napping ? "nap"
+        : yawnActive ? "yawn"
+        : "watch"
 
     readonly property var labels: ({
         "oh": "oh!", "oops": "oops", "hungry": "hungry",
-        "happy": "happy snack", "lockedin": "locked in", "sleepy": "sleepy"
+        "happy": "happy snack", "lockedin": "locked in", "sleepy": "sleepy",
+        "dizzy": "dizzy", "dance": "dancing", "nap": "napping", "yawn": "yawn", "watch": "watching"
     })
     readonly property string label: labels[mood]
 
@@ -83,6 +124,9 @@ Singleton {
     function poke(m) { // for testing: qs ipc call mochi mood oh|oops
         if (m === "oh") { root.ohActive = true; ohTimer.restart(); }
         else if (m === "oops") { root.oopsActive = true; oopsTimer.restart(); }
+        else if (m === "dizzy") { root.dizzyActive = true; dizzyTimer.restart(); }
+        else if (m === "snack") { root.snackActive = true; snackTimer.restart(); }
+        else if (m === "yawn") { root.yawnActive = true; yawnTimer.restart(); }
     }
     IpcHandler {
         target: "mochi"

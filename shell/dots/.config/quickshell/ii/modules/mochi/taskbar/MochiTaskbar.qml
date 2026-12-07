@@ -34,7 +34,7 @@ Scope {
                 readonly property bool autoHide: Config.options.bar.autoHide.enable
                 property bool superShow: false
                 // Stay up while a tray menu or the tray overflow is open, or the pointer is on the bar
-                readonly property bool mustShow: hover.containsMouse || superShow || content.holdOpen
+                readonly property bool mustShow: hover.containsMouse || superShow || content.holdOpen || MochiWake.taskbarPeek // A06 slides up once
                 readonly property bool shown: !autoHide || mustShow
 
                 Timer {
