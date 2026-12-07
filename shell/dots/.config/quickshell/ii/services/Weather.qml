@@ -96,7 +96,8 @@ Singleton {
     }
 
     function getData() {
-        let command = "curl -s wttr.in";
+        // Mochi: falls back to ~/.local/bin/mochi-weather (Open-Meteo, same JSON shape) when wttr.in fails
+        let command = "set -o pipefail; curl -sf -m 15 wttr.in";
 
         if (root.gpsActive && root.location.valid) {
             command += `/${root.location.lat},${root.location.long}`;
@@ -109,6 +110,8 @@ Singleton {
         command += " | ";
         // only take the current weather, location, asytronmy data
         command += "jq '{current: .current_condition[0], location: .nearest_area[0], astronomy: .weather[0].astronomy[0], days: [.weather[] | {date, maxtempC, mintempC, maxtempF, mintempF, hourly: [.hourly[] | {time, tempC, tempF, weatherCode}]}]}'"; // Mochi: + days/hourly (same wttr.in j1 response)
+        const fallbackArgs = root.gpsActive && root.location.valid ? ` ${root.location.lat} ${root.location.long}` : "";
+        command += ` || "$HOME/.local/bin/mochi-weather"${fallbackArgs}`;
         fetcher.command[2] = command;
         fetcher.running = true;
     }

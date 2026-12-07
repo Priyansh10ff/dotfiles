@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Weather fallback for the shell when wttr.in is down (MOCHI-ALIVE A04).
+
+Prints the same JSON shape that services/Weather.qml builds from wttr.in's j1 answer
+({current, location, astronomy, days}), from Open-Meteo (no key). Location: the
+arguments "lat lon" if given (GPS), else ipinfo.io's estimate from the public IP
+(the same thing wttr.in does on its side). Codes are mapped to wttr.in's WWO codes,
+so every icon and the live wallpaper keep working. Exits 1 with no output on failure.
+"""
+import json
+import sys
+import urllib.request
+
+WMO_TO_WWO = {
+    0: 113, 1: 113, 2: 116, 3: 122, 45: 248, 48: 260,
+    51: 266, 53: 266, 55: 266, 56: 281, 57: 284,
+    61: 296, 63: 302, 65: 308, 66: 311, 67: 314,
+    71: 326, 73: 332, 75: 338, 77: 338,
+    80: 353, 81: 356, 82: 359, 85: 368, 86: 371,
+    95: 389, 96: 395, 99: 395,
+}
+DESC = {
+    113: "Clear", 116: "Partly cloudy", 122: "Overcast", 248: "Fog", 260: "Freezing fog",
+    266: "Light drizzle", 281: "Freezing drizzle", 284: "Heavy freezing drizzle",
+    296: "Light rain", 302: "Moderate rain", 308: "Heavy rain", 311: "Light freezing rain",
+    314: "Freezing rain", 326: "Light snow", 332: "Moderate snow", 338: "Heavy snow",
+    353: "Light rain shower", 356: "Rain shower", 359: "Torrential rain shower",
+    368: "Light snow showers", 371: "Snow showers", 389: "Thunderstorm",
+    395: "Thunderstorm with hail",
+}
+DIRS = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split()
+
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "mochi-shell"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return json.load(r)
+
+
+def ampm(iso):  # "2026-12-07T06:21" -> "06:21 AM"
+    h, m = map(int, iso.split("T")[1].split(":")[:2])
+    return f"{(h % 12) or 12:02d}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def f(c):
+    return round(c * 9 / 5 + 32)
+
+
+def main():
+    city = ""
+    if len(sys.argv) == 3:
+        lat, lon = sys.argv[1], sys.argv[2]
+    else:
+        ip = get("https://ipinfo.io/json")
+        lat, lon = ip["loc"].split(",")
+        city = ip.get("city", "")
+    w = get("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&timezone=auto&forecast_days=3"
+            "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,"
+            "wind_direction_10m,precipitation,surface_pressure,uv_index"
+            "&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min"
+            "&hourly=temperature_2m,weather_code" % (lat, lon))
+    c = w["current"]
+    code = WMO_TO_WWO.get(c["weather_code"], 116)
+    cur = {
+        "weatherCode": str(code),
+        "weatherDesc": [{"value": DESC.get(code, "")}],
+        "temp_C": str(round(c["temperature_2m"])), "temp_F": str(f(c["temperature_2m"])),
+        "FeelsLikeC": str(round(c["apparent_temperature"])), "FeelsLikeF": str(f(c["apparent_temperature"])),
+        "humidity": str(c["relative_humidity_2m"]),
+        "windspeedKmph": str(round(c["wind_speed_10m"])), "windspeedMiles": str(round(c["wind_speed_10m"] / 1.609)),
+        "winddir16Point": DIRS[round(c["wind_direction_10m"] / 22.5) % 16],
+        "precipMM": str(c["precipitation"]), "precipInches": str(round(c["precipitation"] / 25.4, 2)),
+        "pressure": str(round(c["surface_pressure"])), "pressureInches": str(round(c["surface_pressure"] / 33.864, 1)),
+        "uvIndex": str(round(c.get("uv_index") or 0)),
+        "visibility": "10", "visibilityMiles": "6",
+    }
+    d, h = w["daily"], w["hourly"]
+    days = []
+    for i, date in enumerate(d["time"]):
+        hourly = []
+        for j, t in enumerate(h["time"]):
+            if t.startswith(date) and int(t[11:13]) % 3 == 0:
+                tc = h["temperature_2m"][j]
+                hourly.append({"time": str(int(t[11:13]) * 100), "tempC": str(round(tc)), "tempF": str(f(tc)),
+                               "weatherCode": str(WMO_TO_WWO.get(h["weather_code"][j], 116))})
+        days.append({"date": date,
+                     "maxtempC": str(round(d["temperature_2m_max"][i])), "mintempC": str(round(d["temperature_2m_min"][i])),
+                     "maxtempF": str(f(d["temperature_2m_max"][i])), "mintempF": str(f(d["temperature_2m_min"][i])),
+                     "hourly": hourly})
+    print(json.dumps({
+        "current": cur,
+        "location": {"areaName": [{"value": city or "here"}]},
+        "astronomy": {"sunrise": ampm(d["sunrise"][0]), "sunset": ampm(d["sunset"][0])},
+        "days": days,
+    }))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        sys.exit(1)

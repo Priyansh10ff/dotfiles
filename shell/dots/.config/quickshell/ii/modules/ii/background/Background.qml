@@ -17,6 +17,8 @@ import Quickshell.Hyprland
 import qs.modules.ii.background.widgets
 import qs.modules.ii.background.widgets.clock
 import qs.modules.ii.background.widgets.weather
+import qs.modules.mochi // Mochi: A04 live weather wallpaper
+import qs.modules.mochi.desktop
 
 Variants {
     id: root
@@ -42,6 +44,9 @@ Variants {
         // Wallpaper
         property bool wallpaperIsVideo: Config.options.background.wallpaperPath.endsWith(".mp4") || Config.options.background.wallpaperPath.endsWith(".webm") || Config.options.background.wallpaperPath.endsWith(".mkv") || Config.options.background.wallpaperPath.endsWith(".avi") || Config.options.background.wallpaperPath.endsWith(".mov")
         property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+        // Mochi A04: a Mochi wallpaper is drawn live (weather scene); the PNG stays for the lock screen
+        readonly property bool mochiLive: MochiConfig.liveWallpaper && MochiDayNight.isMochiWallpaper(Config.options.background.wallpaperPath)
+            && !GlobalStates.screenLocked && !wallpaperSafetyTriggered
         property bool wallpaperSafetyTriggered: {
             const enabled = Config.options.workSafety.enable.wallpaper;
             const sensitiveWallpaper = (CF.StringUtils.stringListContainsSubstring(wallpaperPath.toLowerCase(), Config.options.workSafety.triggerCondition.fileKeywords));
@@ -131,7 +136,7 @@ Variants {
             // Wallpaper
             StyledImage {
                 id: wallpaper
-                visible: opacity > 0 && !blurLoader.active
+                visible: opacity > 0 && !blurLoader.active && !bgRoot.mochiLive
                 opacity: (status === Image.Ready && !bgRoot.wallpaperIsVideo) ? 1 : 0
                 cache: false
                 smooth: false
@@ -197,6 +202,12 @@ Variants {
                 }
                 width: bgRoot.scaledWallpaperWidth
                 height: bgRoot.scaledWallpaperHeight
+            }
+
+            Loader { // Mochi A04
+                anchors.fill: parent
+                active: bgRoot.mochiLive
+                sourceComponent: MochiWallpaper { screen: bgRoot.modelData }
             }
 
             Loader {
