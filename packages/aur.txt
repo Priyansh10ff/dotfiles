@@ -1,3 +1,4 @@
+breeze-plus
 claude-desktop
 darkly-bin
 illogical-impulse-audio

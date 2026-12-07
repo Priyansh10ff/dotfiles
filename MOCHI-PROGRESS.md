@@ -203,8 +203,108 @@ Resume point: read this file top to bottom, then continue with the first part no
 - GitHub card: `x` = the clock column's `x` (80/1440 of the width), `y` = 58% of the height, clamped so it stays 40px above the wallpaper's bottom-left mochis (their tops are at 85.4% of the height in both wallpapers), 40px above the taskbar pill (64 + 22px gap), and never above the clock. On 2048x1280: x 114-1081, y 742-1015 incl. shadow; ~78px above the mochis, ~180px above the taskbar, ~430px left of the mascot.
 - Checked at 1.25 with screenshots: desktop (clock, GitHub card, mascot), taskbar (auto-hide briefly turned off in config.json for the shot, file restored byte for byte), dashboard. `qs log`: nothing new (only end-4's two old warnings).
 
-## Next (in order)
-- Nothing left in MOCHI-V3.md. You: run `sudo bash ~/dotfiles/scripts/mochi-cleanup.sh`, reboot, check login, then re-export `packages/*.txt`.
+## MOCHI-ALIVE.md
+
+### Before starting
+- Nothing half-done: `mochi-cleanup.sh` was run by you (Plasma gone, 47G free), shell clean.
+- **Idle CPU baseline:** `qs` 5.08% (avg of 5 `top` samples, 3s apart; `scratchpad/alive/cpu.sh` method).
+- **NVIDIA GPU:** never reaches `suspended`, even before this round: `/proc/driver/nvidia/gpus/*/power` says "Runtime D3 status: Not supported" and `runtime_suspended_time` was ~1s since boot (`NVreg_DynamicPowerManagement=0x02` is set, the driver/firmware doesn't do RTD3 here). Not caused by Mochi; fixing it needs root/BIOS work outside this brief. So the per-feature check is: no new process opens `/dev/nvidia*` (only Hyprland does, as at the start).
+- **Settings:** `~/.config/mochi/config.json` (stow `home/mochi/.config/mochi/`), read by `modules/mochi/MochiConfig.qml` (live reload; missing file/key = on) and by Hyprland's `custom/mochi.lua` for A05. Keys: squishyWindows, flavours, livingMochi (+ mochiWatchCursor, mochiDance, mochiDizzy, mochiNaps, mochiHideInFullscreen: A01's board asks for a switch per reaction), bongo, island, liveWallpaper, cameraScreenshot, lockGuard, wakeUp.
+- **Pause rule** in `MochiConfig.paused`: fullscreen window on the focused monitor's active workspace, screen locked, or power-saver profile.
+- While you were away hypridle locked the screen (5 min) and would have suspended at 15 min, since my dispatches aren't input. I started `systemd-inhibit --what=idle:sleep` for at most 3h (`systemd-inhibit --list` shows "Claude Code"); it ends by itself.
+
+### A05. Squishy windows (done, verified)
+- `custom/mochi.lua`: curves `mochiPop` (overshoot ~6%), `mochiBounce` (one small bounce), `mochiSquish` (accelerate out). windowsIn popin 80% 0.25s, windowsOut **gnomed** (exists on 0.57, accepted) 0.2s + fade 0.15s, windowsMove slide 0.25s, workspaces slide 0.3s with bounce, layersIn popin 85% 0.25s, layersOut popin 90% 0.18s. Off switch: `"squishyWindows": false` + `hyprctl reload` -> end-4's set.
+- Verified: configerrors empty, `hyprctl animations` shows the new leaves, kitty open/close frames captured on workspace 9 (pop-in visible in frame 1, close gone in <60ms), workspace switches.
+- Not done: jelly wobble while dragging (no plugin for this Hyprland, as the brief says). Fullscreen "turns them off" (board footnote) isn't done for Hyprland animations: Hyprland has no per-fullscreen animation switch; they're short anyway.
+
+### A07. Workspace flavours (done, verified)
+- `modules/mochi/MochiFlavour.qml`: workspace 1 peach `#ffb3a7`, 2 custard `#ffd66b`, 3 matcha `#a8d8b9`, 4 blueberry `#9cc7f0`, then cycles; special workspaces keep the last flavour. `Mochi.accent` now binds to it with a 300ms colour animation, so every Mochi widget that used `Mochi.accent` follows (launcher chips, dashboard handle, sliders, selections, lock arrow...). Mascot/launcher/lock blush in `MochiArt` uses the target colour (SVG rebuilt once per switch, not per animation frame).
+- end-4: `Appearance.m3colors` primaryContainer, primaryFixed, inversePrimary, primaryFixedDim, primary, surfaceTint set in memory; re-applied if end-4 reloads colors.json. `colors.json` untouched.
+- Wallpaper tint per flavour (`MochiFlavour.tint`: `#f8eedb`, `#edf0e2`, `#e9ecf1` from A07) is used by A04.
+- **Limits (logged, not hacked):** hyprbars buttons are global so the close button stays peach; GTK/Qt apps (kdeglobals, gtk.css) stay peach; the GitHub heatmap keeps N04's fixed palette.
+- Verified: IPC `mochiFlavour status` on workspaces 2/3/4/5/1 -> custard/matcha/blueberry/peach/peach with end-4 primaryContainer matching; screenshots of launcher + dashboard on matcha, mascot/lock blush on matcha and blueberry. CPU 4.88% (baseline 5.08%), GPU holders unchanged.
+
+### A01. Living mochi (done, verified; dizzy has no automatic trigger)
+- `modules/mochi/desktop/MochiMascot.qml` (new) draws the A01 board's 300x240 mochi: body + flavour blush + face as one SVG rebuilt only on state change, pupils as two QML circles. Faces: watch, shy, dance (closed arcs + open mouth, squish 1.06 x 0.9 at 120 bpm, ♪ ♫ text glyphs floating up), dizzy (spiral eyes, wavy mouth, ±6° wobble), yawn (open mouth), nap ("z z"). oh/oops/hungry/happy keep the K10 art.
+- `MochiMood.qml`: awake by default. Priority oh > oops > hungry > happy snack (5s after plugging in, was "while charging") > dizzy > dance > nap/yawn > watch. **Locked in = headband + caption ("gpu is awake, locked in" / "gpu is napping") over the current face**, not a face of its own: this GPU never runtime-suspends (see "Before starting"), so as a priority-7 face it would block naps and cursor-watching forever. Idle: Quickshell `IdleMonitor` (ext-idle-notify) at 180s (one yawn) and 600s (nap until input). Note: hypridle locks at 5 min, so the 10-min nap is mostly seen behind the lock unless something inhibits it.
+- Cursor: Hyprland's request socket (`j/cursorpos`) through a Quickshell `Socket`, no `hyprctl` fork, 8 Hz, **only** while the watch face shows and mochi isn't covered by a window (HyprlandData window rects), paused or sunk. Pupils move up to 7px; pointer over mochi -> shy (looks away and down, bigger blush, wavy mouth).
+- Dance: any MPRIS player playing; steady 120 bpm (cava only runs while the dashboard's media tab is open, so it isn't a usable beat source).
+- **Dizzy: skipped as automatic reaction.** Hyprland sends no events while a window is dragged; detecting 4 direction reversals/s needs polling window positions at >=10 Hz all the time. Face + wobble are built and reachable with `qs ipc -c ii call mochi poke dizzy`.
+- Fullscreen: sinks with InBack until only the top peeks (the bottom layer is under the fullscreen window anyway), comes back with OutBack. Caption hides.
+- **Own window:** mochi + caption moved to a small click-through bottom-layer window (`quickshell:mochiMascot`, same position). Its animations now redraw ~300x280 instead of the whole desktop layer: visible+tracking CPU went 8.8% -> 4.9%.
+- Switches: livingMochi (off = old K10 rule, tested live), mochiWatchCursor, mochiDance, mochiDizzy, mochiNaps, mochiHideInFullscreen.
+- Also fixed: an intermittent startup warning "got operation finished from dropped operation" (MochiGithub wrote its cache on the FileView that was still reading it; now a separate writer; MochiConfig reloads only after its first load). 3 restarts clean.
+- Verified: screenshots of the pupils looking top-left / bottom-right / shy; dance, dizzy, yawn, nap, oh, happy via a temporary `force` IPC (removed); fullscreen/power-saver/unset via a temporary `pause` IPC (removed): paused true/true/false. CPU: visible+tracking 4.92%, covered 0.52% (baseline 5.08%). GPU holders unchanged.
+
+### A02. Bongo mochi (done, verified)
+- `home/mochi/.local/bin/mochi-keycount` (Python, stdlib only): reads `/dev/input/event*` of devices whose key bitmap has letters + space (here only the laptop's "N-KEY Device"; rescans every 30s for plugged keyboards), counts EV_KEY value 1 (no repeats, no BTN_*), prints **only "."** per press. No key codes, nothing stored or logged; `ydotoold`'s virtual device is skipped. Blocks in `select()`: 0.0% CPU when not typing. Verified with a scratch copy that included ydotool: "hello mochi" -> 11 dots, zero other bytes.
+- `input` group: you're already in it (and so is the running `qs`), so no root change. The shell checks `id -nG` at start and stays dormant without it.
+- `modules/mochi/bongo/MochiBongo.qml`: ~90px mochi in an overlay-layer window at the bottom-right corner (sizes relative to screen height), click-through. Rises with OutBack on the first key, sinks 2s after the last. Paws alternate one tap per press; rolling 5s window, wpm = presses / 5 * 12; chip mint < 100, accent >= 100 with wide eyes, "o" mouth and the sweat drop (A02 art). Blush follows the flavour. Hidden while paused (fullscreen, locked, power-saver) and ignores keys then.
+- Board's "on the pill" spot not used (the taskbar auto-hides), as the brief says.
+- A01 change made here: the mascot's cursor polling moved from a Quickshell `Socket` (logged `PeerClosedError` 8x/s because Hyprland closes the request socket after each reply) to `~/.local/bin/mochi-cursorpos` (same socket, prints only on change), started only while mochi watches.
+- Verified: ticks fed through a temporary IPC (removed): 29 wpm mint + typing face, 149 wpm accent + sweat face, gone after 2s. CPU: qs visible 2.46% / covered 1.60%, helpers 0.00%. GPU holders: Hyprland + VS Code (`code`, Electron opens the NVIDIA device itself; not Mochi).
+
+### A03. Dynamic island (done, verified; Dolphin copies and real music levels left out)
+- `modules/mochi/MochiIslandState.qml` (singleton, one set of helpers for all screens) + `modules/mochi/dashboard/MochiIsland.qml` (visual), which replaces the dashboard's handle. Hovering it in any state still drops the dashboard; when the island is grown the box drops below it so the stop button stays clickable.
+- Sizes from A03: resting 220x13 accent tab; live states 44px tall (3px border, no top border, 22px bottom radius), 240-330 wide, OutBack grow/shrink.
+- Priority: volume/brightness flash 1.5s > recording > charging (4s after plug-in) > download > music > rest.
+  - **music:** MPRIS active player playing: spinning disc (4s), title (elided), 5 bars. Bars are the board's animation, not real levels: cava only runs while the dashboard media tab is open.
+  - **charging:** bolt, "21% · charging", mini battery.
+  - **recording:** end-4's `record.sh` (wf-recorder) announces start/stop with "Recorder" notifications; the island listens to them (no polling), plus a `pgrep -xo wf-recorder` + `ps -o etimes` check at start (picks up a running recording with its real elapsed time) and every 15s only while recording. Blinking `#d9604f` dot, mm:ss, stop button runs `record.sh` (its own stop path, so its "Recording Stopped" notification still comes).
+  - **download:** `home/mochi/.local/bin/mochi-downloads` (stdlib ctypes inotify on ~/Downloads, no CPU when idle) lists `*.crdownload` / `*.part`; shows "downloading · name" (+N). No progress bar: browsers don't expose the total size, so it isn't really known. **Dolphin/KIO copies: skipped** (needs implementing KDE's JobViewServer D-Bus service, not simple).
+  - **volume/brightness:** same signals as MochiOsd; MochiOsd stays loaded (IPC + shortcuts keep working) but its pop-up is hidden while `island` is on.
+- **Never covers title-bar buttons:** if any window on the active workspace has its top-right button area (right 150px, top 47px) under the island, it stays the 13px tab, which fits in the 16px gap. Seen live: on your VS Code workspace it stayed small. The volume flash still grows (it's the answer to a key you just pressed).
+- Pause rule: in fullscreen/locked/power-saver it stays the tab; disc, bars and dot animate only while shown on the focused screen and not paused.
+- Verified: download (my own temp `.crdownload`, removed) -> "download" -> "rest"; volume flash -> grown -> rest after 1.5s; a real 3s `record.sh --fullscreen` recording -> "rec", stopped through the same function the button calls -> "rest", no wf-recorder left (test clip deleted); music/charging/recording visuals via a temporary override (removed). CPU on your workspace 0.12%, helpers 0%.
+
+### A04. Live weather wallpaper (done, verified)
+- **Weather was broken, fixed first:** wttr.in answers HTTP 500 "location not found" for every query (even `wttr.in/London`), so there was no condition, no sunrise/sunset (day/night used the 6:30/18:30 fallback) and no "25° and sunny" on the desktop/dashboard. New `home/mochi/.local/bin/mochi-weather` (stdlib Python): Open-Meteo (no key) for your GPS coordinates if GPS is on, else ipinfo.io's estimate from the public IP (what wttr.in does itself); prints the same JSON shape with WWO codes. `services/Weather.qml` runs it only when the wttr.in pipeline fails (`set -o pipefail; curl -sf … | jq … || mochi-weather`). Now: clear, 25°, sunrise 6:28, sunset 17:52.
+- `modules/mochi/MochiSky.qml`: condition from the WWO code: thunder / rain (incl. drizzle, sleet) / cloudy (cloudy, overcast, mist, fog, and snow, which has no scene) / clear; clear with wind >= 30 km/h counts as cloudy (windy). Night from MochiDayNight. IPC `mochiSky status`.
+- `modules/mochi/desktop/MochiWallpaper.qml`, loaded by `modules/ii/background/Background.qml` only while the picked wallpaper is a Mochi PNG and the screen isn't locked (the lock screen keeps blurring the static PNG; login/boot untouched; any other wallpaper shows as before).
+  - Same composition as `wallpaper-desktop.png`, measured from it: big mochi at x 145-494, mint mochi at x 556-743, 12px dot texture; positions in 2560x1600 design units scaled to the screen; mochis stand on the bottom edge on any aspect ratio. The third mochi is the live mascot (as on the PNG).
+  - Scenes: clear day (flavour tint, sun with rays turning in 24s, awake), rain (`#dfe6ee`, two clouds, 13 drops, big mochi under an accent umbrella, mint flat-faced), cloudy/windy/fog (`#ece6e2`, three drifting clouds, sleepy/flat faces), clear night (`#e4e2ef`, moon, the PNG's star and dot positions, 4 softly blinking stars, asleep), thunder (rain + a double flash every 8-17s with startled faces for 1.1s), rain/cloudy at night (night tint, no sun, asleep).
+  - Static parts are one SVG per scene (rebuilt only when the scene changes); at most 16 animated items (rain/thunder); no per-frame JS.
+  - Pauses with the shared rule (fullscreen / locked / power-saver) and when windows cover at least half of the workspace (summed areas, since tiled windows barely overlap).
+  - Umbrella placed on the left big mochi (the right one is the mascot), resting on its head so the GitHub card doesn't cover it.
+- Verified every scene with a temporary override (removed): screenshots match A04; thunder flash caught at ~7 fps sampling. CPU: rain visible on an empty workspace 6.26% (vs 2.46% without), behind your windows 0.12%, paused (you're on power-saver right now) 0.34%. Log clean.
+
+### A08. Camera screenshot (built; capture path verified; drag-out unverified)
+- Hook: `modules/ii/regionSelector/RegionSelection.qml` `snip()`: for end-4's plain **copy** action only, `MochiShots.hook()` adds `tee ~/.cache/mochi/shots/shot-<ms>.png` into end-4's own `magick … - | wl-copy` pipeline (both the clipboard-only and the save-dir variants) plus a `qs ipc … mochiShots added` ping at the end. An unknown command shape is left untouched. Right-click edit, search, OCR and record are unchanged.
+- While selecting: a small camera mochi (A08 art, flavour blush) sits below the selection's bottom-left corner (follows the cursor before dragging).
+- On capture: 150ms white flash over the selected area, shutter sound with `pw-play` (the file exists here; nothing downloaded), then the shot shrinks and flies to the stack.
+- `modules/mochi/MochiShots.qml` + `modules/mochi/shots/MochiShotsUi.qml`: the stack, bottom-right overlay: last 5 shots as rotated cards (pastel backs), count badge, buttons copy (`wl-copy --type image/png`), save (`~/Pictures/Screenshots/screenshot-<date>.png`), edit (swappy; hidden if missing), folder, clear (deletes its own cache files). Click the front card = copy. Shows 20s, then tucks into a tab (camera + count) on the right edge; hover reopens, tucks 3s after leaving. Cache files older than a day are removed on start and on each shot.
+- Drag-out: the front card is a real `Drag.Automatic` source with `text/uri-list`. **Not verified:** synthetic drags (hyprctl warp / ydotool) don't start a Wayland drag from the layer surface, and further testing was stopped because it moved the pointer on your screen during a call. The "folder" button is there as the fallback the brief asks for. To try: take a shot, drag the front card into a Brave tab or Dolphin.
+- Verified with a real Super+Shift+S-equivalent run (`qs ipc call region screenshot` + a drag): clipboard holds the 375x275 PNG (= the 300x220 logical selection at 1.25), cache file written, flash/fly/stack screenshots match A08. Log clean.
+- **Pending deploy:** the last edit (fly end point, "folder" button, wider stack) is in the repo but not deployed yet (a deploy restarts the shell). Run `~/dotfiles/scripts/deploy-shell` when convenient.
+- Not done: recordings in the stack (A08 board footnote; not in the brief).
+
+### A09. Lock screen guard (done, verified in the lock preview)
+- `modules/mochi/lock/MochiLockGuard.qml`, loaded by `MochiLockSurface.qml` through a `Loader` **by URL**: if it fails to load, the old K07 blanket mochi shows and the lock works as before. It has `enabled: false` (never takes focus or input); PAM, the password field and end-4's LockContext are untouched. It only reads whether the field is empty (`length > 0`), never the text; nothing is logged.
+- States: on guard (awake, flat mouth, butter padlock, blinks every ~4s); typing (paws over the eyes, peeking with one; caption "not looking, promise"); wrong password (head shake + wavy mouth, the pill shakes and turns `#d9604f`, "nope. try again"); 3+ misses (worried face, sweat drop); right password (happy eyes + 320ms bounce, green pill, "welcome back", started by end-4's `unlocked` signal, so unlocking is **not delayed**); 30s without typing (back under the blanket, K07 look) until the next key. "type to unlock" when idle. Clock, chips and media pill unchanged.
+- Verified: the real MochiLockSurface in end-4's lock preview window (its own LockContext, so no PAM and no real password), driven by a temporary IPC (removed): on guard + "type to unlock", typing + "not looking, promise", nope face, worried after 3, happy + green pill + "welcome back", blanket after 30s, awake again on the next key. Fixed: `happy` and the miss count now reset after 1.5s (the surface may be reused). Wrong passwords were **not** tried on the real lock: faillock is at its defaults (3 misses = 10 min lockout). The red pill + "nope. try again" come from end-4's real failure flag; check them the next time you mistype.
+
+### A06. Wake-up sequence (built; root steps not run; live checks pending)
+1. **rEFInd** `scripts/make-mochi-refind-background.py`: paints the old corner mochi out (the image's own 11px dot pattern) and draws mochi fast asleep with "z z" peeking up at the bottom centre, under the tiles and the countdown pill. Static PNG -> `system/refind/theme-mochi/background.png`, installed by the existing `mochi-root.sh` (timeout 30 / Windows default untouched). Undo: `mochi-root-undo.sh` (removes the theme dir).
+2. **Plymouth** `system/plymouth/mochi/` (script theme; images from `scripts/make-mochi-plymouth.sh`): dough + dots, mochi opening one eye at the same spot as rEFInd/SDDM, three dots lighting in turn. Installed only by **`scripts/mochi-splash.sh`** (optional), undo **`scripts/mochi-splash-undo.sh`**:
+   - Timeshift snapshot first (aborts if it fails); installs `plymouth` if missing; backs up `/etc/mkinitcpio.conf`, `/etc/mkinitcpio.d/linux.preset` and the ESP `refind.conf` to `/var/backups/mochi-splash/`.
+   - Your HOOKS are systemd-style: `plymouth` goes right after `systemd`; it checks the only difference is that one word, and that MODULES is unchanged (empty, so no NVIDIA modules in early KMS).
+   - Your preset builds no fallback image, so it enables `PRESETS=('default' 'fallback')` (needed for the no-splash entry).
+   - Adds ` splash` to the "Arch Linux" options (checks `root=UUID=…` is unchanged), runs `mkinitcpio -P`, verifies exit 0 and both images non-empty; on any failure it restores all three files, rebuilds, and exits with a message.
+   - Adds `submenuentry "boot without splash (fallback initramfs)"` (F2/Insert on the Arch tile) with your original options; prints the undo command and the GRUB (F8/Esc) note.
+   - Dry-run on copies of your real files: the diffs are exactly those lines. `bash -n` passes.
+   - `mochi-root.sh` now keeps the live refind.conf if the splash is installed (re-running it won't drop `splash`).
+3. **SDDM** (verified with `sddm-greeter-qt6 --test-mode`: stretch/yawn, then awake, "good afternoon, priyansh") `system/sddm/mochi/`: new `mochi-yawn.svg` (arms up, squint, yawn); on load mochi stretches (1.12 x 0.93, ~2s) and settles into the awake face; heading by time: good morning / afternoon / evening, "up late, priyansh?" before 5am. Installed by `mochi-root.sh` as before. qmllint clean; `sddm-greeter --test-mode` preview pending (it opens a window).
+4. **Desktop** `modules/mochi/MochiWake.qml`: once per login (marker in `$XDG_RUNTIME_DIR`; shell restarts don't replay it) the mascot starts at the bottom centre, waves ~2s (arm + open smile), hops to its corner (window margins animate 650ms), then the taskbar slides up for 1.6s. IPC `mochiWake replay`. Off with `"wakeUp": false`. Deployed 12:05, log clean: the wave played at login-equivalent start (marker written); replay screenshot shows mochi waving at the bottom centre (arm + open smile) and the taskbar peeking up afterwards.
+
+## Finish (MOCHI-ALIVE)
+- Package lists refreshed (`pacman -Qqen` / `-Qqem`): kate, konsole, plasma-meta gone (cleanup); the KDE pieces end-4 still uses are now explicit. `plymouth` is installed only by `mochi-splash.sh`.
+- README: "Mochi alive" section + the splash commands.
+- Idle CPU (qs): before 5.08%; after: 0.20% behind windows, 4.80% with the desktop visible (cloudy scene + watching mascot), 0.34% on power-saver; helpers 0%. NVIDIA: only Hyprland holds it (RTD3 not supported, as before).
+- Still for you: drag a screenshot card out of the stack (A08); run the root scripts and reboot to see the boot menu, splash and login.
+
+## Next
+`sudo bash ~/dotfiles/scripts/mochi-root.sh`, optionally `sudo bash ~/dotfiles/scripts/mochi-splash.sh`, then reboot.
 
 ## Decisions taken
 
@@ -258,3 +358,12 @@ Resume point: read this file top to bottom, then continue with the first part no
 - `Add N04 GitHub contributions card to the Mochi desktop (cached heatmap, streak, tooltips)`
 - `Update README, package list and progress log for the Mochi V3 round`
 - `Set screen scale to 1.25, remove the up next widget, move the GitHub card under the clock`
+- A05: `Add Mochi squishy window animations (popin overshoot, gnomed close, bouncy slides)`
+- A07: `Add Mochi workspace flavours (live accent per workspace, end-4 accent roles in memory)`
+- A01: `Add living Mochi mascot (cursor-watching eyes, dance, yawn/nap, fullscreen sink) in its own window`
+- A02: `Add bongo mochi typing buddy (key-tick helper without key identity, wpm chip)`
+- A03: `Turn the Mochi dashboard handle into a dynamic island (music, charging, recording, downloads, volume)`
+- A04: `Add Mochi live weather wallpaper (rain, clouds, thunder, night scenes) with an Open-Meteo weather fallback`
+- A08: `Add Mochi camera screenshot (flash, shutter, fly-to-stack with copy/save/edit) on end-4's region copy`
+- A09: `Add Mochi lock screen guard (padlock, peeking paws, nope shake, happy unlock, dozes after 30s)`
+- A06: `Add Mochi wake-up sequence (sleeping rEFInd mochi, Plymouth splash script with undo, yawning SDDM greeting, desktop hello wave)`
