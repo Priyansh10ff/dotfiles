@@ -18,3 +18,5 @@ hl.bind("ALT_R", hl.dsp.global("quickshell:altTabCommit"), { ignore_mods = true,
 
 -- Mochi: top-centre dashboard (N01). Super+W is the browser in end-4, so the dashboard uses Super+H.
 hl.bind("SUPER + H", hl.dsp.global("quickshell:mochiDashboardToggle"), { description = "Mochi: dashboard" })
+-- Mochi: screensaver preview (Super+Alt+M is end-4's mic mute, so Ctrl instead of Alt)
+hl.bind("SUPER + CTRL + M", hl.dsp.global("quickshell:mochiSaverToggle"), { description = "Mochi: screensaver preview" })

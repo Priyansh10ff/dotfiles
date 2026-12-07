@@ -6,7 +6,7 @@ import qs.modules.common.panels.lock
 import qs.modules.mochi.lock
 
 // Screenshot helper: shows the Mochi lock surface in a plain overlay window,
-// without locking the session or grabbing the keyboard.
+// without locking the session, grabbing the keyboard or taking clicks.
 //   qs -c ii ipc call mochiLockPreview open / close
 Scope {
     id: root
@@ -21,6 +21,9 @@ Scope {
             exclusionMode: ExclusionMode.Ignore
             anchors { top: true; bottom: true; left: true; right: true }
             color: "transparent"
+            // click-through: its LockContext is real, so the → button / Enter would run PAM
+            // (3 failures lock the account for 10 min via faillock)
+            mask: Region {}
             MochiLockSurface { anchors.fill: parent; context: dummyContext }
         }
     }

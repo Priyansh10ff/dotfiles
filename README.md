@@ -10,7 +10,7 @@ Hyprland with end-4's illogical-impulse shell, re-themed as **Mochi**: cute, min
 | `home/` | GNU Stow packages (`hypr-custom`, `mochi`, `mochi-icons`, `mochi-kvantum`) |
 | `shell/` | end-4 dots-hyprland as a git subtree; Mochi QML lives in `shell/dots/.config/quickshell/ii/modules/mochi/` |
 | `scripts/deploy-shell` | Syncs the Quickshell config from `shell/` to `~/.config/quickshell/ii` and restarts it |
-| `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows, 80% charge limit), with a Timeshift snapshot first |
+| `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows; removes the old 80% charge limit rule), with a Timeshift snapshot first |
 | `scripts/mochi-root-undo.sh` | Reverses `mochi-root.sh` |
 | `scripts/mochi-cleanup.sh` | One-off disk cleanup: removes KDE Plasma (keeps what Hyprland/end-4 use), old caches, old setup folders and old Timeshift snapshots; snapshot + plan + one confirmation first |
 | `scripts/mochi-cleanup-undo.sh` | Reinstalls the packages `mochi-cleanup.sh` removed |
@@ -39,7 +39,7 @@ cd ~/dotfiles/home && stow -t ~ hypr-custom mochi mochi-icons mochi-kvantum
 
 Packages: `sudo pacman -S --needed - < packages/pacman.txt` and `paru -S --needed - < packages/aur.txt`.
 
-Root part (login screen, boot menu theme, boot-to-Windows button, charge limit). It takes a Timeshift snapshot first and only adds files:
+Root part (login screen, boot menu theme, boot-to-Windows button). It takes a Timeshift snapshot first and only adds files:
 
 ```bash
 sudo bash ~/dotfiles/scripts/mochi-root.sh   # then reboot
@@ -86,6 +86,16 @@ Every piece can be switched off in `~/.config/mochi/config.json` (stowed from `h
 - **Camera screenshot** (`cameraScreenshot`): Super+Shift+S gets a camera mochi, a flash and a shutter, and the shots wait in a stack (copy, save, edit, drag out)
 - **Lock screen guard** (`lockGuard`): mochi guards the lock screen, covers its eyes while you type and dozes off after 30s
 - **Wake-up** (`wakeUp`): sleeping mochi in rEFInd, opening one eye in the splash, yawning at the login, waving hello on the desktop
+
+### Mochi screensaver
+
+After you've been idle for a while, a light cream tint covers the current workspace and a crowd of doodle mochis drops in to play **on top of your real windows**: window tops are floors, window sides are walls, the bottom of the screen is the ground. They wander, nap, jump, play fight, chase butterflies, "push" windows, swing on ropes, build towers, fly kites, peek in from the edges and slide down window sides; at night they stargaze and have pillow fights, in the rain they jump in puddles. Any key, click or mouse move makes them scatter, and that input never reaches the app underneath.
+
+- **Preview:** Super+Ctrl+M (Super+Alt+M is end-4's mic mute), or `qs ipc -c ii call mochiSaver start` / `stop` / `status`. Esc always closes it.
+- **When:** after `saver.startAfterSec` (300) idle, but always before hypridle's first timeout. With the lock at 5 minutes it starts at 60% of that (3 minutes). Uses Quickshell's own idle monitor; hypridle is untouched.
+- **Never:** over a fullscreen window, with an idle inhibitor (video, call), while locked, during a screen recording or share, on power-saver. On battery it runs 1 minute, then the normal dim/lock/sleep flow continues. It closes on lock and screen-off.
+- **Settings** (`saver` in `~/.config/mochi/config.json`): `enable`, `startAfterSec`, `tint` (`"light"`, `"medium"`, `"strong"`, `"hide"` = windows fully hidden), `count` (`"auto"` = 8-12 by screen size, or a number), `clock` (corner clock pill), `weatherExtras` (night and rain scenes).
+- Costs nothing when not running (the layer is unloaded); about 3.5% of one core while it plays (30 fps cap, Intel GPU).
 
 ## Credits
 

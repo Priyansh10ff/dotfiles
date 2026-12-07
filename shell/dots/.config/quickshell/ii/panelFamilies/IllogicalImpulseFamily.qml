@@ -33,6 +33,7 @@ import qs.modules.mochi.lock
 import qs.modules.mochi // Mochi: MochiConfig switches (MOCHI-ALIVE)
 import qs.modules.mochi.bongo
 import qs.modules.mochi.shots
+import qs.modules.mochi.saver // Mochi: MOCHI-SAVER
 
 Scope {
     PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTaskbar {} } // Mochi: was Bar {}
@@ -42,6 +43,7 @@ Scope {
     PanelLoader { component: MochiDesktop {} }
     PanelLoader { extraCondition: MochiConfig.bongo; component: MochiBongo {} } // Mochi: A02 bongo mochi
     PanelLoader { extraCondition: MochiConfig.cameraScreenshot; component: MochiShotsUi {} } // Mochi: A08 camera screenshot stack
+    PanelLoader { extraCondition: MochiConfig.saverEnable; component: MochiSaver {} } // Mochi: screensaver (idle 5 min / Super+Ctrl+M); its layer is a LazyLoader, unloaded at rest
     PanelLoader { component: MochiLockPreview {} } // Mochi: lock screen preview (IPC, for screenshots) // Mochi: K01 desktop widgets + mascot
     PanelLoader { component: Cheatsheet {} }
     PanelLoader { extraCondition: Config.options.dock.enable; component: Dock {} }

@@ -110,17 +110,18 @@ install -m 440 -o root -g root "$tmp" /etc/sudoers.d/50-mochi-efibootmgr
 rm -f "$tmp"
 say "    wrote /etc/sudoers.d/50-mochi-efibootmgr"
 
-# ---- 4. battery charge limit -----------------------------------------------
-say "5/6 battery charge limit 80%"
-cat > /etc/udev/rules.d/91-mochi-charge-limit.rules <<'EOF'
-# Mochi: stop charging BAT0 at 80% (quick settings shows "charge limit 80%"). Delete to undo.
-ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT0", ATTR{charge_control_end_threshold}="80"
-EOF
-chmod 644 /etc/udev/rules.d/91-mochi-charge-limit.rules
-if [ -w /sys/class/power_supply/BAT0/charge_control_end_threshold ]; then
-    echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold || true
+# ---- 4. battery charge limit: removed ----------------------------------
+# The old 80% udev rule re-applied 80 on every BAT0 change event and fought asusd
+# (charging stalled). No limit now: remove the rule if an earlier run installed it.
+say "5/6 battery charge limit: none (removing the old Mochi 80% rule if present)"
+if [ -f /etc/udev/rules.d/91-mochi-charge-limit.rules ]; then
+    rm -f /etc/udev/rules.d/91-mochi-charge-limit.rules
+    udevadm control --reload || true
+    say "    removed /etc/udev/rules.d/91-mochi-charge-limit.rules"
 fi
-say "    wrote /etc/udev/rules.d/91-mochi-charge-limit.rules (now: $(cat /sys/class/power_supply/BAT0/charge_control_end_threshold 2>/dev/null || echo '?')%)"
+if [ -w /sys/class/power_supply/BAT0/charge_control_end_threshold ]; then
+    echo 100 > /sys/class/power_supply/BAT0/charge_control_end_threshold || true
+fi
 
 # ---- Qt style: Kvantum + Mochi theme (user file, written as the user) -----
 if [ -f /usr/lib/qt6/plugins/styles/libkvantum.so ] && [ -d "$USER_HOME/.config/Kvantum/Mochi" ]; then

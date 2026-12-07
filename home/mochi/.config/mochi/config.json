@@ -1,16 +1,24 @@
 {
-    "squishyWindows": true,
-    "flavours": true,
-    "livingMochi": true,
-    "mochiWatchCursor": true,
-    "mochiDance": true,
-    "mochiDizzy": true,
-    "mochiNaps": true,
-    "mochiHideInFullscreen": true,
-    "bongo": true,
-    "island": true,
-    "liveWallpaper": true,
-    "cameraScreenshot": true,
-    "lockGuard": true,
-    "wakeUp": true
+  "squishyWindows": true,
+  "flavours": true,
+  "livingMochi": true,
+  "mochiWatchCursor": true,
+  "mochiDance": true,
+  "mochiDizzy": true,
+  "mochiNaps": true,
+  "mochiHideInFullscreen": true,
+  "bongo": true,
+  "island": true,
+  "liveWallpaper": true,
+  "cameraScreenshot": true,
+  "lockGuard": true,
+  "wakeUp": true,
+  "saver": {
+    "enable": true,
+    "startAfterSec": 300,
+    "tint": "medium",
+    "count": "auto",
+    "clock": true,
+    "weatherExtras": true
+  }
 }
