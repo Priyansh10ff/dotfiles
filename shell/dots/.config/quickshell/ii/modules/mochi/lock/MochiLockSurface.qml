@@ -15,12 +15,18 @@ MouseArea {
     required property LockContext context
     readonly property real s: width / 1440
     property bool ctrlHeld: false
+    // A09: guard captions / pill colours (the faces live in MochiLockGuard.qml)
+    readonly property bool guardOn: MochiConfig.lockGuard && guard.status === Loader.Ready
+    property bool welcome: false
+    readonly property color nopeColor: guardOn ? "#d9604f" : Mochi.alert
+    Timer { running: root.welcome; interval: 2000; onTriggered: root.welcome = false } // surface may be reused
 
     function refocus() { passwordBox.forceActiveFocus(); }
     Connections {
         target: root.context
         function onShouldReFocus() { root.refocus(); }
         function onFailed() { shake.restart(); }
+        function onUnlocked(targetAction) { root.welcome = true; }
     }
     hoverEnabled: true
     onPressed: refocus()
@@ -73,12 +79,25 @@ MouseArea {
                 color: Mochi.alert; font.family: Mochi.font; font.pixelSize: 56 * root.s; font.weight: Font.DemiBold
             }
         }
-        MochiSvg {
+        Item {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 20 * root.s
             Layout.preferredWidth: 260 * root.s
             Layout.preferredHeight: 190 * root.s
-            svg: root.context.currentText.length > 0 ? MochiArt.blanketAwake : MochiArt.blanket
+            // K07 blanket mochi: shown when the guard is off or failed to load
+            MochiSvg {
+                anchors.fill: parent
+                visible: !root.guardOn
+                svg: root.context.currentText.length > 0 ? MochiArt.blanketAwake : MochiArt.blanket
+            }
+            // A09 guard, loaded by URL so an error in it can't break this surface
+            Loader {
+                id: guard
+                anchors.fill: parent
+                active: MochiConfig.lockGuard
+                source: Qt.resolvedUrl("MochiLockGuard.qml")
+                onLoaded: item.context = root.context
+            }
         }
         Text {
             Layout.alignment: Qt.AlignHCenter
@@ -113,7 +132,7 @@ MouseArea {
                 radius: height / 2
                 color: Mochi.paper
                 border.width: Mochi.border
-                border.color: GlobalStates.screenUnlockFailed ? Mochi.alert : Mochi.ink
+                border.color: root.welcome && root.guardOn ? "#5fa27a" : GlobalStates.screenUnlockFailed ? root.nopeColor : Mochi.ink
 
                 TextInput {
                     id: passwordBox
@@ -169,11 +188,14 @@ MouseArea {
         Text {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 12 * root.s
-            text: root.context.unlockInProgress ? "checking…"
-                : GlobalStates.screenUnlockFailed ? "that's not it, try again"
+            text: root.welcome && root.guardOn ? "welcome back"
+                : root.context.unlockInProgress ? "checking…"
+                : GlobalStates.screenUnlockFailed ? (root.guardOn ? "nope. try again" : "that's not it, try again")
+                : root.guardOn && root.context.currentText.length > 0 ? "not looking, promise"
+                : root.guardOn && !root.context.fingerprintsConfigured ? "type to unlock"
                 : root.context.fingerprintsConfigured ? "type to wake mochi up · or touch the sensor"
                 : "type to wake mochi up"
-            color: GlobalStates.screenUnlockFailed ? Mochi.alert : Mochi.inkSoft
+            color: root.welcome && root.guardOn ? "#5fa27a" : GlobalStates.screenUnlockFailed ? root.nopeColor : Mochi.inkSoft
             font.family: Mochi.font; font.pixelSize: 14 * root.s
         }
     }
