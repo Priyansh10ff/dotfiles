@@ -10,7 +10,7 @@ Hyprland with end-4's illogical-impulse shell, re-themed as **Mochi**: cute, min
 | `home/` | GNU Stow packages (`hypr-custom`, `mochi`, `mochi-icons`, `mochi-kvantum`) |
 | `shell/` | end-4 dots-hyprland as a git subtree; Mochi QML lives in `shell/dots/.config/quickshell/ii/modules/mochi/` |
 | `scripts/deploy-shell` | Syncs the Quickshell config from `shell/` to `~/.config/quickshell/ii` and restarts it |
-| `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows, 80% charge limit), with a Timeshift snapshot first |
+| `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows; removes the old 80% charge limit rule), with a Timeshift snapshot first |
 | `scripts/mochi-root-undo.sh` | Reverses `mochi-root.sh` |
 | `scripts/mochi-cleanup.sh` | One-off disk cleanup: removes KDE Plasma (keeps what Hyprland/end-4 use), old caches, old setup folders and old Timeshift snapshots; snapshot + plan + one confirmation first |
 | `scripts/mochi-cleanup-undo.sh` | Reinstalls the packages `mochi-cleanup.sh` removed |
@@ -39,7 +39,7 @@ cd ~/dotfiles/home && stow -t ~ hypr-custom mochi mochi-icons mochi-kvantum
 
 Packages: `sudo pacman -S --needed - < packages/pacman.txt` and `paru -S --needed - < packages/aur.txt`.
 
-Root part (login screen, boot menu theme, boot-to-Windows button, charge limit). It takes a Timeshift snapshot first and only adds files:
+Root part (login screen, boot menu theme, boot-to-Windows button). It takes a Timeshift snapshot first and only adds files:
 
 ```bash
 sudo bash ~/dotfiles/scripts/mochi-root.sh   # then reboot

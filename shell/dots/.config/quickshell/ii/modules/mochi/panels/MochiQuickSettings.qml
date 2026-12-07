@@ -17,7 +17,7 @@ import qs.modules.mochi
 Scope {
     id: root
 
-    // Charge limit from sysfs (set to 80% by the udev rule that mochi-root.sh installs)
+    // Charge limit from sysfs (shown only when one is set below 100%)
     property string chargeLimit: ""
     FileView {
         id: limitFile
@@ -278,7 +278,7 @@ Scope {
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 14
                     }
                     Text {
-                        visible: root.chargeLimit !== ""
+                        visible: root.chargeLimit !== "" && root.chargeLimit !== "100"
                         text: `charge limit ${root.chargeLimit}%`
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 14
                     }
