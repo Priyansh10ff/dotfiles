@@ -30,6 +30,15 @@ Singleton {
     readonly property bool lockGuard: on("lockGuard")
     readonly property bool wakeUp: on("wakeUp")
 
+    // MOCHI-SAVER: "saver": { enable, startAfterSec, tint, count, clock, weatherExtras }
+    readonly property var saver: (raw.saver && typeof raw.saver === "object") ? raw.saver : ({})
+    readonly property bool saverEnable: saver.enable !== false
+    readonly property int saverStartAfterSec: Math.max(10, parseInt(saver.startAfterSec) || 300)
+    readonly property string saverTint: ["light", "medium", "strong", "hide"].includes(saver.tint) ? saver.tint : "medium"
+    readonly property var saverCount: saver.count ?? "auto"     // "auto" (8-12 by screen area) or a number
+    readonly property bool saverClock: saver.clock !== false
+    readonly property bool saverWeatherExtras: saver.weatherExtras !== false
+
     FileView {
         id: file
         path: `${Quickshell.env("HOME")}/.config/mochi/config.json`

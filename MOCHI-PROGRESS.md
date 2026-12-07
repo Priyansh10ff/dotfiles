@@ -297,6 +297,59 @@ Resume point: read this file top to bottom, then continue with the first part no
 3. **SDDM** (verified with `sddm-greeter-qt6 --test-mode`: stretch/yawn, then awake, "good afternoon, priyansh") `system/sddm/mochi/`: new `mochi-yawn.svg` (arms up, squint, yawn); on load mochi stretches (1.12 x 0.93, ~2s) and settles into the awake face; heading by time: good morning / afternoon / evening, "up late, priyansh?" before 5am. Installed by `mochi-root.sh` as before. qmllint clean; `sddm-greeter --test-mode` preview pending (it opens a window).
 4. **Desktop** `modules/mochi/MochiWake.qml`: once per login (marker in `$XDG_RUNTIME_DIR`; shell restarts don't replay it) the mascot starts at the bottom centre, waves ~2s (arm + open smile), hops to its corner (window margins animate 650ms), then the taskbar slides up for 1.6s. IPC `mochiWake replay`. Off with `"wakeUp": false`. Deployed 12:05, log clean: the wave played at login-equivalent start (marker written); replay screenshot shows mochi waving at the bottom centre (arm + open smile) and the taskbar peeking up afterwards.
 
+## MOCHI-SAVER.md (in progress, paused 2026-12-07 ~15:15 for a shutdown)
+
+Built (modules/mochi/saver/, loaded from IllogicalImpulseFamily with a `// Mochi:` comment):
+- `MochiSaverState.qml` singleton: Quickshell IdleMonitor (ext-idle-notify, respects inhibitors; hypridle untouched),
+  IPC `mochiSaver start|stop|toggle|status`, GlobalShortcut `mochiSaverToggle`, blockers (locked, fullscreen,
+  power-saver, screen share >2s, wf-recorder recording, idle inhibitor on a visible workspace for previews),
+  1 minute on battery, DPMS poll while running, unload timer 760ms, `fail()` unloads at once, run counter in
+  ~/.local/state/mochi/saver.json (hint for the first 3 runs).
+- `MochiSaver.qml`: LazyLoader (unloaded at rest) -> one overlay PanelWindow per screen, namespace `mochi-saver`
+  (outside end-4's "quickshell:.*" blur rule; custom/rules.lua adds no_anim), exclusiveZone 0, full input +
+  exclusive keyboard; any key/click/wheel/real mouse move (armed after 0.7s) stops it; Esc always.
+- `SaverStage.qml`: dough tint (light .35 / medium .5 / strong .8 / hide 1), window map from HyprlandData
+  (platforms = uncovered window tops + ground, walls = window sides), boots once the layer has its size,
+  30 fps clock, 10 Hz weighted planner (wander, look, sit, nap, jump with dashed arc, play fight with stars and
+  roll-away, chase butterfly, push with sweat + lines, swing on rope, tower of 3, kite, peek, slide, night
+  stargazing + pillow fight with feathers, rain + puddle jumping), rare moments (trip, sneeze, everyone watching a
+  butterfly), entrance (tint 0.4s, drop-ins over ~3s), scatter 0.4s + fade 0.3s, clock pill (corner changes each
+  minute), hint pill.
+- `SaverMochi.qml` (poses as functions of the clock, extras in Loaders), `MochiSaverArt.qml` (wobbly doodle
+  outline + pencil stroke, 3 variants cycling ~6 fps = line boil; faces from the boards).
+- Settings in config.json `saver` {enable, startAfterSec 300, tint, count, clock, weatherExtras} via MochiConfig.
+- Hotkey: Super+Alt+M is end-4's mic mute -> **Super+Ctrl+M** (custom/keybinds.lua).
+
+Decision: hypridle's first timeout is the lock at 300s (= startAfterSec), so the saver starts at 60% of it = 180s.
+
+Verified so far:
+- Real preview over a Chrome window (screenshot) and offscreen harness renders (board / tiled layouts) match S01.
+- Key, mouse move, click and Esc each stop it; an input probe under it got no key/press, and key + click work
+  normally afterwards; keyboard focus returns to the previous window. IPC stop works.
+- Planner error path tested for real (unloaded cleanly). Fixed: crowd rebuilt on first resize; grim's one-shot
+  screencast event stopping it; spurious pointer motion right after mapping.
+- CPU (qs, performance profile, AC): 0.10% at rest before, 3.45% while running. Only Hyprland holds /dev/nvidia*
+  (the card reports `active` even at rest: no RTD3 on this laptop).
+
+Verified after the break (21:50):
+- Rest CPU while idle: 0.0-0.2% (the 2% seen earlier was the user being active).
+- Real idle start works: the run counter went 3 -> 12 while away; `status` now keeps a short history.
+- Fullscreen window on the active workspace: `start` -> "not started: fullscreen window" (toggled back).
+- Harness renders for floating, empty and tiled layouts (night: stargazing, pillow fights) match S01/S02.
+- Windows-style shortcuts resolve to the custom binds (Alt+F4, Super+D show desktop, Alt+Tab); qs log clean
+  (one "bad config.json" warning came from the test script rewriting config.json in place; harmless).
+- gitleaks: no leaks. README section added.
+- Shortened-idle test (45s, auto-restores 300s) watches for a real start and a stop on lock.
+
+Commit message: `Add Mochi screensaver (doodle mochis playing on your real windows after idle, Super+Ctrl+M preview)`
+
+### Charging fix (2026-12-07)
+Charging stalled at 73% (0 W in). Cause: the 80% udev rule from mochi-root.sh matched every BAT0
+"change" event and wrote 80 back whenever asusd set another value (journal: "changed to 80 externally").
+Priyansh wants no limit: mochi-root.sh now removes the rule and writes 100; quick settings hides the
+"charge limit" line at 100%. Needs (root): `sudo rm /etc/udev/rules.d/91-mochi-charge-limit.rules &&
+sudo udevadm control --reload && asusctl battery limit 100`. Commit: `Remove the Mochi 80% charge limit rule (it fought asusd and stalled charging)`
+
 ## Finish (MOCHI-ALIVE)
 - Package lists refreshed (`pacman -Qqen` / `-Qqem`): kate, konsole, plasma-meta gone (cleanup); the KDE pieces end-4 still uses are now explicit. `plymouth` is installed only by `mochi-splash.sh`.
 - README: "Mochi alive" section + the splash commands.
@@ -366,4 +419,5 @@ Resume point: read this file top to bottom, then continue with the first part no
 - A04: `Add Mochi live weather wallpaper (rain, clouds, thunder, night scenes) with an Open-Meteo weather fallback`
 - A08: `Add Mochi camera screenshot (flash, shutter, fly-to-stack with copy/save/edit) on end-4's region copy`
 - A09: `Add Mochi lock screen guard (padlock, peeking paws, nope shake, happy unlock, dozes after 30s)`
+- SAVER (pending verification): `Add Mochi screensaver (doodle mochis playing on your real windows after idle, Super+Ctrl+M preview)`
 - A06: `Add Mochi wake-up sequence (sleeping rEFInd mochi, Plymouth splash script with undo, yawning SDDM greeting, desktop hello wave)`
