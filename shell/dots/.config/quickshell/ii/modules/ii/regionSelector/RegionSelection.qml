@@ -11,6 +11,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import qs.modules.mochi // Mochi: A08 camera screenshot
 
 PanelWindow {
     id: root
@@ -279,7 +280,7 @@ PanelWindow {
         const screenshotDir = Config.options.screenSnip.savePath !== "" ? //
             Config.options.screenSnip.savePath : "";
         var screenshotAction = root.getScreenshotAction();
-        const command = ScreenshotAction.getCommand(
+        let command = ScreenshotAction.getCommand(
             root.regionX * root.monitorScale, //
             root.regionY * root.monitorScale, //
             root.regionWidth * root.monitorScale,// 
@@ -288,6 +289,9 @@ PanelWindow {
             screenshotAction, //
             screenshotDir
         )
+        // Mochi A08: plain copy -> also keep the shot for the camera flash / stack
+        if (screenshotAction === ScreenshotAction.Action.Copy)
+            command = MochiShots.hook(command, root.screen, root.regionX, root.regionY, root.regionWidth, root.regionHeight);
         Quickshell.execDetached(command);
         if (root.action == RegionSelection.SnipAction.Record || root.action == RegionSelection.SnipAction.RecordWithSound) {
             root.phase = RegionSelection.Phase.Post
@@ -393,6 +397,18 @@ PanelWindow {
                 overlayColor: root.overlayColor
                 points: root.points
             }
+        }
+
+        // Mochi A08: a small camera mochi sits by the selection (below its bottom-left corner)
+        MochiSvg {
+            z: 9998
+            visible: MochiConfig.cameraScreenshot && root.phase === RegionSelection.Phase.Select
+            width: 78; height: 62
+            readonly property real ax: root.dragging ? root.regionX : mouseArea.mouseX - 40
+            readonly property real ay: root.dragging ? root.regionY + root.regionHeight : mouseArea.mouseY
+            x: Math.max(4, Math.min(root.width - width - 4, ax - width - 6))
+            y: Math.max(4, Math.min(root.height - height - 4, ay + 6))
+            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="240" viewBox="0 0 300 240"><path d="M30 200 C 20 110 80 40 150 40 C 220 40 280 110 270 200 C 230 215 70 215 30 200 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="8"/><ellipse cx="80" cy="140" rx="16" ry="9" fill="${MochiFlavour.target}"/><ellipse cx="220" cy="140" rx="16" ry="9" fill="${MochiFlavour.target}"/><circle cx="112" cy="112" r="10" fill="#4a3530"/><circle cx="188" cy="112" r="10" fill="#4a3530"/><rect x="128" y="128" width="44" height="22" rx="5" fill="#cfe3f5" stroke="#4a3530" stroke-width="8"/><rect x="92" y="142" width="116" height="78" rx="14" fill="#cfe3f5" stroke="#4a3530" stroke-width="8"/><circle cx="150" cy="181" r="22" fill="#fffaf5" stroke="#4a3530" stroke-width="8"/><circle cx="150" cy="181" r="8" fill="#4a3530"/></svg>`
         }
 
         // The thing to the bottom-right with an icon
