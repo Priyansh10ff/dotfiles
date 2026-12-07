@@ -84,12 +84,14 @@ Singleton {
                 root.total = r.total;
                 root.fetchedAt = Date.now();
                 root.lastFetchFailed = false;
-                cacheFile.setText(JSON.stringify({ fetchedAt: root.fetchedAt, total: root.total, days: root.days }));
+                cacheWriter.setText(JSON.stringify({ fetchedAt: root.fetchedAt, total: root.total, days: root.days }));
             }
         }
         onExited: (code, status) => { if (code !== 0) root.lastFetchFailed = true; }
     }
 
+    // separate writer: a write on the reading FileView can cancel its startup read
+    FileView { id: cacheWriter; path: root.cachePath; printErrors: false }
     FileView {
         id: cacheFile
         path: root.cachePath
