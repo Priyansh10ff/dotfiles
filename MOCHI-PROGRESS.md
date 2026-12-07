@@ -343,6 +343,16 @@ Verified after the break (21:50):
 
 Commit message: `Add Mochi screensaver (doodle mochis playing on your real windows after idle, Super+Ctrl+M preview)`
 
+### Saver follow-ups (2026-12-07, after the commits)
+- startAfterSec 60 (Priyansh's choice). Live timeout changes didn't re-arm the IdleMonitor: now it is toggled off/on
+  when the start time changes. Verified: real idle start at 22:03:17 after 60s.
+- More pets: cat, bunny, chick, frog, ghost (floats anywhere), clawd (orange blocky Claude Code critter) besides the
+  mochis; 10-16 pets (auto). Doodle clouds at four heights become extra floors; drop-ins and jumps prefer clouds and
+  window tops over the ground. Harness renders: pets spread over the whole screen.
+- Previews ignore idle inhibitors (the Claude desktop app inhibits idle while it works); the idle start still respects them.
+- CPU with 15 pets: 5.1% of one core (real run, performance profile). Esc stopped it (real input).
+- Commit: `Add more Mochi screensaver pets (cats, bunnies, chicks, frogs, ghost, Claude critter) on clouds all over the screen; start after 1 minute`
+
 ### Charging fix (2026-12-07)
 Charging stalled at 73% (0 W in). Cause: the 80% udev rule from mochi-root.sh matched every BAT0
 "change" event and wrote 80 back whenever asusd set another value (journal: "changed to 80 externally").

@@ -17,6 +17,8 @@ Item {
     property string fill: "#fffaf5"
     property string blush: "#ffb3a7"
     property int seed: 1
+    property string species: "mochi"   // mochi, cat, bunny, chick, frog, ghost, clawd
+    readonly property bool floaty: species === "ghost"
 
     // ---- current step (written by the planner) ----
     property string act: "hidden"
@@ -72,6 +74,13 @@ Item {
             const fast = act === "chase";
             x = x0 + (x1 - x0) * t;
             y = y0 - (fast ? 12 : 8) * Math.abs(Math.sin(Math.PI * e / (fast ? 200 : 280)));
+            break;
+        }
+        case "float": { // the ghost: glides anywhere, bobbing
+            const u = smooth(t);
+            x = x0 + (x1 - x0) * u;
+            y = y0 + (y1 - y0) * u + 10 * Math.sin(2 * Math.PI * e / 1800);
+            rot = 4 * Math.sin(2 * Math.PI * e / 2600);
             break;
         }
         case "drop": x = x0; y = y0 + (y1 - y0) * t * t; sy = 1 + 0.1 * t; sx = 1 - 0.06 * t; break;
@@ -145,7 +154,7 @@ Item {
         switch (act) {
         case "look": return Math.floor(e / 900) % 2 ? "lookL" : "lookR";
         case "nap": return "sleep";
-        case "chase": case "kite": case "sit": case "swing": return "smile";
+        case "chase": case "kite": case "sit": case "swing": case "float": return "smile";
         case "jump": case "slide": return "wee";
         case "fall": case "drop": case "scatter": return "surprised";
         case "bump": return "fight";
@@ -167,7 +176,7 @@ Item {
     property var cache: ({})
     function src(k, f) {
         const key = k + f;
-        return cache[key] ?? (cache[key] = MochiSaverArt.uri(MochiSaverArt.svg(fill, blush, seed, k, f)));
+        return cache[key] ?? (cache[key] = MochiSaverArt.uri(MochiSaverArt.svg(fill, blush, seed, k, f, species)));
     }
 
     // ---- the body ----

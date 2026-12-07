@@ -56,9 +56,13 @@ Singleton {
         return s;
     }
 
+    // A live timeout change doesn't re-arm an existing ext-idle-notify listener, so switch the
+    // monitor off and on again whenever the start time changes.
+    property bool monitorOn: true
+    onStartAfterChanged: { monitorOn = false; Qt.callLater(() => { root.monitorOn = true; }); }
     IdleMonitor {
         id: idle
-        enabled: MochiConfig.saverEnable
+        enabled: MochiConfig.saverEnable && root.monitorOn
         timeout: root.startAfter
         respectInhibitors: true       // video, calls: no saver
         onIsIdleChanged: {
@@ -100,7 +104,8 @@ Singleton {
         if (!MochiConfig.saverEnable) return "off (saver.enable is false)";
         if (running) return leaving ? "stopping" : "already running";
         if (blocker) return `not started: ${blocker}`;
-        if (why !== "idle" && inhibited) return "not started: idle inhibitor (video or call)";
+        // idle inhibitors (video, calls, busy apps) only hold back the automatic start
+        // (IdleMonitor.respectInhibitors); a preview you asked for always runs
         reason = why;
         leaving = false;
         startedAt = Date.now();

@@ -77,9 +77,46 @@ Item {
             ws.push({ x: a.x, top: a.y, bot: a.y + a.h, side: -1 });
             ws.push({ x: a.x + a.w, top: a.y, bot: a.y + a.h, side: 1 });
         }
+        if (!clouds.length && W > 0) clouds = makeClouds(list, W, H);
+        for (const c of clouds) ps.push({ x0: c.x + c.w * 0.08, x1: c.x + c.w * 0.92, y: c.y, ground: false, cloud: true, le: false, re: false });
         wins = list; plats = ps; walls = ws;
         revalidate();
     }
+    // Doodle clouds at four heights, so the pets play all over the screen and not only on the
+    // ground (made once per run; drawn in the scene; never where a window top already is).
+    property var clouds: []
+    function makeClouds(list, W, H) {
+        const out = [];
+        const tiers = [0.80, 0.62, 0.45, 0.28];
+        tiers.forEach((f, i) => {
+            const per = W > 1600 ? 2 : 1;
+            for (let j = 0; j < per; j++) {
+                for (let tries = 0; tries < 8; tries++) {
+                    const w = rand(230, 320), y = Math.round(H * f + rand(-30, 30));
+                    const half = W / per, x = Math.round(rand(j * half + 30, (j + 1) * half - w - 30));
+                    const clash = list.some(a => Math.abs(a.y - y) < 90 && a.x < x + w && a.x + a.w > x)
+                        || out.some(c => Math.abs(c.y - y) < 120 && c.x < x + w + 60 && c.x + c.w + 60 > x);
+                    if (!clash && x > 10 && x + w < W - 10) { out.push({ x: x, y: y, w: w, seed: i * 7 + j }); break; }
+                }
+            }
+        });
+        return out;
+    }
+    Repeater { // the clouds (under the pets)
+        model: stage.clouds
+        delegate: Image {
+            required property var modelData
+            z: 4
+            source: MochiSaverArt.cloud(modelData.seed)
+            x: modelData.x
+            y: modelData.y - modelData.w * 0.267 * 10 / 80 - 2
+            width: modelData.w
+            height: modelData.w * 0.267
+            sourceSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+            opacity: stage.booted ? 1 : 0
+        }
+    }
+
     Connections {
         target: HyprlandData
         function onWindowListChanged() { mapTimer.restart(); }
@@ -102,10 +139,22 @@ Item {
     function crowdSize() {
         const c = MochiConfig.saverCount;
         if (c !== "auto" && !isNaN(parseInt(c))) return clamp(parseInt(c), 1, 20);
-        return clamp(Math.round(width * height / 230000), 8, 12);
+        return clamp(Math.round(width * height / 170000), 10, 16);
     }
     readonly property var fills: ["#fffaf5", "#ffe8a3", "#cfe8d4", "#cfe3f5", accent]
     property var mochis: []
+    readonly property var speciesList: ["mochi", "clawd", "cat", "bunny", "chick", "frog", "ghost", "mochi", "cat", "clawd", "bunny", "mochi", "chick", "frog", "mochi", "cat"]
+    function fillFor(sp, i) {
+        switch (sp) {
+        case "clawd": return MochiSaverArt.clawdOrange;
+        case "chick": return "#ffe8a3";
+        case "frog": return "#cfe8d4";
+        case "ghost": return "#fffaf5";
+        case "cat": return ["#fffaf5", "#ffe8a3", "#cfe3f5"][i % 3];
+        case "bunny": return ["#fffaf5", "#cfe3f5", "#ffb3a7"][i % 3];
+        default: return fills[i % 5];
+        }
+    }
     Repeater {
         id: crowd
         model: stage.count
@@ -115,8 +164,9 @@ Item {
             idx: index
             seed: index * 13 + 5 + Math.floor(Math.random() * 1000)
             size: 70 + ((index * 37) % 61) + Math.random() * 6        // ~70-130
-            fill: stage.fills[index % 5]
-            blush: fill === stage.accent ? "#ffe8a3" : "#ffb3a7"
+            species: stage.speciesList[index % stage.speciesList.length]
+            fill: stage.fillFor(species, index)
+            blush: species === "clawd" ? "#f2b49a" : fill === stage.accent ? "#ffe8a3" : "#ffb3a7"
             z: 10 + index
         }
     }
@@ -148,6 +198,7 @@ Item {
         if (m.queue.length) { begin(m, m.queue.shift()); return; }
         if (m.partner) m.partner = null;
         if (m.act === "hidden") return;
+        if (m.floaty) { begin(m, floatStep(m)); return; }
         if (!m.plat || !supportAt(m.fx, m.fy)) { fall(m); return; }
         choose(m);
     }
@@ -175,7 +226,7 @@ Item {
     }
     function revalidate() {
         for (const m of mochis) {
-            if (["hidden", "drop", "jump", "fall", "scatter", "peek", "slide", "swing", "ropeDrop"].includes(m.act)) continue;
+            if (["hidden", "drop", "jump", "fall", "scatter", "peek", "slide", "swing", "ropeDrop", "float"].includes(m.act)) continue;
             if (m.act === "stack" || m.act === "towerBase") continue;   // towers only stand on the ground
             const p = supportAt(m.fx, m.fy);
             if (p) { m.plat = p; continue; }
@@ -205,7 +256,10 @@ Item {
             const opts = plats.filter(q => q !== m.plat && roomy(q, m) && q.y - m.fy > (m.plat.ground ? -950 : -620)
                 && Math.min(Math.abs(q.x0 - m.fx), Math.abs(q.x1 - m.fx), (m.fx >= q.x0 && m.fx <= q.x1) ? 0 : 1e9) < 650);
             if (!opts.length) return false;
-            const q = opts[Math.floor(Math.random() * opts.length)];
+            let sum = 0;
+            for (const o of opts) sum += platWeight(o) * (o.y < m.fy ? 1.5 : 1);
+            let r = Math.random() * sum, q = opts[0];
+            for (const o of opts) { r -= platWeight(o) * (o.y < m.fy ? 1.5 : 1); if (r <= 0) { q = o; break; } }
             const x = clamp(m.fx + rand(-420, 420), q.x0 + m.size * 0.35, q.x1 - m.size * 0.35);
             const dy = q.y - m.fy, d = Math.hypot(x - m.fx, dy);
             begin(m, { act: "jump", x1: x, y1: q.y, arcH: dy < 0 ? -dy * 0.55 + 70 : 60 + d * 0.06,
@@ -370,7 +424,7 @@ Item {
     function choose(m) {
         const p = m.plat, g = p.ground;
         const w = {
-            wander: 26, look: 10, sit: 8, nap: night ? 12 : 6, jump: g ? 20 : 12,
+            wander: 22, look: 10, sit: 8, nap: night ? 12 : 6, jump: g ? 30 : 14,
             fight: night ? 3 : 8, pillow: night ? 9 : 0, chase: night ? 1 : 4, push: 6, swing: 5,
             tower: g ? 3 : 0, kite: g && !night ? 5 : 0, peek: 4, slide: g ? 0 : 6,
             stargaze: night ? (g ? 5 : 14) : 0, puddle: raining && g ? 14 : 0
@@ -387,12 +441,22 @@ Item {
         builders.look(m);
     }
 
+    function floatStep(m) { // glide somewhere new, or hover a moment
+        if (Math.random() < 0.3) return { act: "float", x1: m.fx, y1: m.fy, dur: rand(1500, 3500) };
+        const x = rand(m.size, width - m.size), y = rand(m.h + 60, height - 40);
+        return { act: "float", x1: x, y1: y, dur: Math.max(1500, Math.hypot(x - m.fx, y - m.fy) / 70 * 1000) };
+    }
+    function platWeight(q) { return q.ground ? 0.5 : q.cloud ? 1.6 : 1.2 + (q.x1 - q.x0) / 2500; }
     function dropStep(m) {
+        if (m.floaty) {
+            const x = rand(m.size, width - m.size);
+            return { act: "float", x0: x, y0: -m.h, x1: x, y1: rand(m.h + 80, height * 0.7), dur: 1600 };
+        }
         const opts = plats.filter(q => roomy(q, m));
         let sum = 0;
-        for (const q of opts) sum += (q.x1 - q.x0) * (q.ground ? 0.8 : 1.2);
+        for (const q of opts) sum += platWeight(q);
         let r = Math.random() * sum, q = plats[0];
-        for (const o of opts) { r -= (o.x1 - o.x0) * (o.ground ? 0.8 : 1.2); if (r <= 0) { q = o; break; } }
+        for (const o of opts) { r -= platWeight(o); if (r <= 0) { q = o; break; } }
         const x = rand(q.x0 + m.size * 0.4, q.x1 - m.size * 0.4);
         return { act: "drop", x0: x, y0: -m.h * 0.2, x1: x, y1: q.y, dur: 380 + Math.sqrt(q.y) * 14, lands: true, plat: q };
     }
@@ -460,7 +524,7 @@ Item {
     readonly property real gazeX: gazing ? -60 + (width + 120) * ((clock - gazeT0) / 5000) : 0
     readonly property real gazeY: gazing ? height * 0.18 + 40 * Math.sin((clock - gazeT0) / 400) : 0
     function gazeTarget(m) {
-        if (!gazing || !["look", "sit", "walk", "kite", "stargaze", "nap"].includes(m.act) || m.partner) return "";
+        if (!gazing || !["look", "sit", "walk", "kite", "stargaze", "nap", "float"].includes(m.act) || m.partner) return "";
         const dx = (gazeX - m.cx) * m.facing;
         return (m.cy - gazeY > Math.abs(gazeX - m.cx) * 1.2) ? "up" : dx >= 0 ? "lookR" : "lookL";
     }

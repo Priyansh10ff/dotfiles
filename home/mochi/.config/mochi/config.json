@@ -15,7 +15,7 @@
   "wakeUp": true,
   "saver": {
     "enable": true,
-    "startAfterSec": 300,
+    "startAfterSec": 60,
     "tint": "medium",
     "count": "auto",
     "clock": true,
