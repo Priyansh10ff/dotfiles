@@ -4,12 +4,13 @@ import Quickshell
 
 // Mochi design tokens (docs/mochi-kit, K11). Literal values on purpose:
 // they must not change when end-4 regenerates matugen colours.
+// accent is the one live token: it follows the workspace flavour (A07, MochiFlavour).
 Singleton {
     readonly property color ink: "#4a3530"
     readonly property color inkSoft: "#8a6f66"
     readonly property color paper: "#fffaf5"
     readonly property color dough: "#f7e9de"
-    readonly property color accent: "#ffb3a7"
+    readonly property color accent: MochiFlavour.accent
     readonly property color alert: "#e07a6a"
     readonly property color butter: "#ffe8a3"
     readonly property color mint: "#cfe8d4"
