@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Mochi
+Description=Mochi opens one eye while Linux loads (three blinking dots)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/mochi
+ScriptFile=/usr/share/plymouth/themes/mochi/mochi.script

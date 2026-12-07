@@ -1,0 +1,49 @@
+# Mochi boot splash (MOCHI-ALIVE A06 step 2): dough background, mochi opening one eye
+# at the bottom centre (same spot as the rEFInd menu and SDDM), three blinking dots.
+
+Window.SetBackgroundTopColor(0.969, 0.914, 0.871);
+Window.SetBackgroundBottomColor(0.969, 0.914, 0.871);
+
+w = Window.GetWidth();
+h = Window.GetHeight();
+s = w / 2560;
+
+bg_image = Image("background.png").Scale(w, h);
+bg_sprite = Sprite(bg_image);
+bg_sprite.SetZ(-10);
+
+mochi_image = Image("mochi.png");
+mochi_image = mochi_image.Scale(mochi_image.GetWidth() * s, mochi_image.GetHeight() * s);
+mochi_sprite = Sprite(mochi_image);
+mochi_sprite.SetX(w / 2 - mochi_image.GetWidth() / 2);
+mochi_sprite.SetY(h - mochi_image.GetHeight());
+mochi_sprite.SetZ(1);
+
+dot_image = Image("dot.png");
+dot_image = dot_image.Scale(dot_image.GetWidth() * s, dot_image.GetHeight() * s);
+i = 0;
+while (i < 3) {
+    dots[i] = Sprite(dot_image);
+    dots[i].SetX(w / 2 + (i - 1) * 48 * s - dot_image.GetWidth() / 2);
+    dots[i].SetY(h / 2 - dot_image.GetHeight() / 2);
+    dots[i].SetZ(2);
+    dots[i].SetOpacity(0.25);
+    i++;
+}
+
+frame = 0;
+fun refresh_callback() {
+    frame++;
+    lit = Math.Int(frame / 15) % 3;   # ~50 fps: each dot lights for ~0.3s
+    j = 0;
+    while (j < 3) {
+        if (j == lit) dots[j].SetOpacity(1);
+        else dots[j].SetOpacity(0.25);
+        j++;
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# no text on screen (messages stay in the journal)
+fun message_callback(text) { }
+Plymouth.SetMessageFunction(message_callback);

@@ -32,8 +32,9 @@ Item {
     readonly property real k: art.width / 300   // art units -> pixels
     readonly property string ink: "#4a3530"
     readonly property string blushColor: MochiFlavour.target.toString()
-    readonly property bool composed: living && ["watch", "dance", "dizzy", "yawn", "nap"].includes(mood)
-    readonly property bool usePupils: composed && mood === "watch"
+    readonly property bool waving: MochiWake.waving        // A06: hello wave on session start
+    readonly property bool composed: waving || (living && ["watch", "dance", "dizzy", "yawn", "nap"].includes(mood))
+    readonly property bool usePupils: composed && mood === "watch" && !waving
     property bool shy: false
 
     function face() {
@@ -44,7 +45,11 @@ Item {
         const zz = `<text x="240" y="64" font-family="Fredoka" font-size="30" font-weight="600" fill="${ink}">z</text><text x="266" y="36" font-family="Fredoka" font-size="20" font-weight="600" fill="${ink}">z</text>`;
         const band = MochiMood.gpuAwake ? `<path d="M46 98 C 106 78 194 78 254 98" fill="none" stroke="#e07a6a" stroke-width="15" stroke-linecap="round"/>` : "";
         let f = "";
-        switch (mood) {
+        switch (waving ? "wave" : mood) {
+        case "wave": // A06 step 4: happy eyes, open smile
+            f = blush(15, 8) + `<circle cx="115" cy="125" r="9" fill="${ink}"/><circle cx="185" cy="125" r="9" fill="${ink}"/>`
+                + `<path d="M134 146 q 16 16 32 0 Z" fill="#e07a6a" stroke="${ink}" stroke-width="6" stroke-linejoin="round"/>`;
+            break;
         case "watch":
             f = shy ? blush(19, 10) + line("M136 152 q 7 -6 14 0 q 7 6 14 0", 6)
                     : blush(15, 8) + line("M138 148 q 12 11 24 0", 7);
@@ -147,6 +152,21 @@ Item {
             visible: !root.composed
             svg: root.composed ? "" : (MochiArt.moods[root.mood] ?? "")
         }
+        // A06 wave: a little arm on the right, waving for the ~2s hello
+        MochiSvg {
+            visible: root.waving
+            x: 252 * root.k; y: 70 * root.k
+            width: 40 * root.k; height: 90 * root.k
+            transformOrigin: Item.BottomLeft
+            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="90" viewBox="0 0 40 90"><path d="M6 84 C 22 66 30 44 24 10" fill="none" stroke="${root.ink}" stroke-width="7" stroke-linecap="round"/></svg>`
+            SequentialAnimation on rotation {
+                running: root.waving
+                loops: Animation.Infinite
+                NumberAnimation { to: 18; duration: 220; easing.type: Easing.InOutSine }
+                NumberAnimation { to: -12; duration: 220; easing.type: Easing.InOutSine }
+            }
+        }
+
         // pupils
         Repeater {
             model: root.usePupils ? [122, 192] : []

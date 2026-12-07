@@ -138,15 +138,39 @@ Rectangle {
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: 40 * root.s }
                 spacing: 18 * root.s
 
+                // A06 wake-up: mochi stretches and yawns once, then looks at you
                 Image {
+                    id: mochiFace
+                    property bool yawning: true
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 150 * root.s; height: 130 * root.s
                     sourceSize: Qt.size(width * 2, height * 2)
-                    source: root.failed ? "assets/mochi-oops.svg" : "assets/mochi-awake.svg"
+                    source: root.failed ? "assets/mochi-oops.svg"
+                        : yawning ? "assets/mochi-yawn.svg" : "assets/mochi-awake.svg"
+                    transform: Scale { id: stretch; origin.x: mochiFace.width / 2; origin.y: mochiFace.height }
+                    SequentialAnimation {
+                        running: true
+                        PauseAnimation { duration: 250 }
+                        ParallelAnimation {
+                            NumberAnimation { target: stretch; property: "yScale"; to: 1.12; duration: 650; easing.type: Easing.OutSine }
+                            NumberAnimation { target: stretch; property: "xScale"; to: 0.93; duration: 650; easing.type: Easing.OutSine }
+                        }
+                        PauseAnimation { duration: 700 }
+                        ParallelAnimation {
+                            NumberAnimation { target: stretch; property: "yScale"; to: 1; duration: 450; easing.type: Easing.OutBack }
+                            NumberAnimation { target: stretch; property: "xScale"; to: 1; duration: 450; easing.type: Easing.OutBack }
+                        }
+                        PropertyAction { target: mochiFace; property: "yawning"; value: false }
+                    }
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: `welcome back, ${(root.realName || root.userName).toLowerCase()}`
+                    readonly property string who: (root.realName || root.userName).toLowerCase()
+                    text: {
+                        const h = new Date().getHours();
+                        return h < 5 ? `up late, ${who}?` : h < 12 ? `good morning, ${who}`
+                            : h < 17 ? `good afternoon, ${who}` : `good evening, ${who}`;
+                    }
                     color: root.ink; font.family: root.font; font.pixelSize: 30 * root.s; font.weight: Font.DemiBold
                 }
 

@@ -125,7 +125,12 @@ Scope {
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
             anchors { top: true; left: true }
-            margins { left: 1060 * s; top: 470 * s }
+            // A06 wake-up: starts at the bottom centre (where the boot/login mochi sat), hops home
+            property real mx: MochiWake.waving ? (screen.width - 300 * s) / 2 : 1060 * s
+            property real my: MochiWake.waving ? screen.height - 280 * s : 470 * s
+            Behavior on mx { NumberAnimation { duration: 650; easing.type: Easing.InOutQuad } }
+            Behavior on my { NumberAnimation { duration: 650; easing.type: Easing.InBack; easing.overshoot: 2.2 } }
+            margins { left: mx; top: my }
             implicitWidth: 300 * s
             implicitHeight: 280 * s
             mask: Region {}
@@ -136,14 +141,15 @@ Scope {
                 id: mascotBox
                 s: mascotWin.s
                 screen: screenScope.modelData
-                origin: Qt.point(1060 * mascotWin.s, 470 * mascotWin.s)
+                origin: Qt.point(mascotWin.mx, mascotWin.my)
                 width: 300 * mascotWin.s
                 height: 240 * mascotWin.s
             }
             Text {
                 anchors.horizontalCenter: mascotBox.horizontalCenter
                 y: 252 * mascotWin.s
-                visible: !(MochiConfig.mochiHideInFullscreen && MochiConfig.fullscreen)
+                visible: !(MochiConfig.mochiHideInFullscreen && MochiConfig.fullscreen) && !MochiWake.waving
+                    && mascotWin.my === 470 * mascotWin.s
                 text: root.caption
                 color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 15 * mascotWin.s
             }
