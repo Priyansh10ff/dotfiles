@@ -11,6 +11,7 @@ import qs.modules.common
 import qs.modules.mochi
 
 // N01 top-centre dashboard. An accent handle sits at the top centre; hovering it drops the
+// (A03: the handle is the dynamic island, MochiIsland, which grows for live events)
 // box down (home · media · performance · weather). It leaves ~300ms after the pointer leaves,
 // on Esc, or on Super+H. Overlay layer, exclusiveZone 0, input mask = handle only while closed.
 Scope {
@@ -62,7 +63,7 @@ Scope {
                 exclusionMode: ExclusionMode.Ignore
                 exclusiveZone: 0
                 anchors { top: true; left: true; right: true }
-                implicitHeight: dash.topGap + dash.boxHeight + 8 + 6
+                implicitHeight: 60 + dash.boxHeight + 8 + 6
                 color: "transparent"
 
                 mask: Region {
@@ -70,8 +71,19 @@ Scope {
                     Region { item: handleMask }
                 }
                 Item { id: zoneMask; x: (win.width - 400) / 2; y: 0; width: 400; height: 6 }
-                Item { id: handleMask; x: handle.x; y: 0; width: handle.width; height: 10 }
-                Item { id: boxMask; x: box.x; y: 0; width: box.width; height: dash.topGap + box.height + 8 }
+                Item { id: handleMask; x: handle.x; y: 0; width: handle.width; height: Math.max(10, handle.height - 3) }
+                Item { id: boxMask; x: box.x; y: 0; width: box.width; height: box.y + box.height + 8 }
+
+                // A03: keep the island small where it would cover a window's title-bar buttons
+                // (hyprbars buttons sit at the top-right of each window, bar height 44)
+                readonly property int activeWs: Hyprland.monitorFor(screen)?.activeWorkspace?.id ?? -1
+                readonly property bool islandBlocked: {
+                    const half = 170, ox = screen?.x ?? 0, oy = screen?.y ?? 0;
+                    const cx = ox + width / 2;
+                    return HyprlandData.windowList.some(w => w.workspace?.id === activeWs && !w.hidden
+                        && w.at[0] + w.size[0] - 150 < cx + half && w.at[0] + w.size[0] > cx - half
+                        && w.at[1] < oy + 47);
+                }
 
                 Timer {
                     id: leaveTimer
@@ -94,15 +106,15 @@ Scope {
                         }
                     }
 
-                    // Handle: accent tab hanging from the top edge (no top border)
-                    Rectangle {
+                    // Handle = A03 dynamic island, hanging from the top edge (no top border)
+                    MochiIsland {
                         id: handle
-                        width: 220; height: 13
                         x: (win.width - width) / 2
                         y: -3
-                        bottomLeftRadius: 10; bottomRightRadius: 10
-                        color: Mochi.accent
-                        border.width: Mochi.border; border.color: Mochi.ink
+                        z: 2 // stays above the dropped box so its stop button can be clicked
+                        blocked: win.islandBlocked
+                        shownOnScreen: win.focusedScreen
+                        onStopClicked: MochiIslandState.stopRecording()
                     }
 
                     // The box (hard shadow + paper card)
@@ -111,7 +123,7 @@ Scope {
                         width: dash.boxWidth
                         height: dash.boxHeight
                         x: (win.width - width) / 2
-                        y: win.shown ? dash.topGap : -(height + 30)
+                        y: win.shown ? (handle.height > 20 ? handle.height + 6 : dash.topGap) : -(height + 30)
                         visible: y > -(height + 29)
                         Behavior on y {
                             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
