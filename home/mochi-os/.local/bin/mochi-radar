@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""mochi-radar: Wi-Fi radar (MOCHI-OS #25). No root. Scans ONLY networks marked as yours.
+
+  mochi-radar scan               while the radar is open: one JSON line every ~6 s
+  mochi-radar mark <net> yes|no  "is this your network?" (saved per network)
+  mochi-radar name <id> <name>   name a device (keeps its name and colour)
+  mochi-radar watch <id> on|off  notify when it appears / disappears
+  mochi-radar ports <ip>         nmap connect scan of common ports, that one device only
+  mochi-radar watch-sweep        light sweep for watched devices (timer, every 10 min)
+
+Discovery: unprivileged ICMP echo to the local subnet (at most 1024 addresses), `ip neigh`
+for MACs, makers from hwdata's OUI list, mDNS names from avahi-browse when avahi runs,
+Bluetooth from BlueZ's known/nearby list when the adapter is on. Saved in
+~/.config/mochi/radar.json: your answers per network and the devices you named or watch.
+"""
+import ipaddress
+import json
+import os
+import random
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+CONF = os.path.expanduser("~/.config/mochi/radar.json")
+SEEN = os.path.expanduser("~/.local/state/mochi/radar-seen.json")
+OUI = "/usr/share/hwdata/oui.txt"
+MAX_HOSTS = 1024
+PALETTE = ["#cfe8d4", "#cfe3f5", "#ffe8a3", "#f7d4e0", "#e6dcf5", "#d8ecd0"]
+
+
+def load(p, d):
+    try:
+        with open(p) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return d
+
+
+def save(p, data):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, p)
+
+
+def conf():
+    c = load(CONF, {})
+    c.setdefault("networks", {})
+    c.setdefault("devices", {})
+    return c
+
+
+def sh(args, timeout=5):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def network():
+    """(id, label, iface, cidr, own ip, gateway) of the default route's network."""
+    route = sh(["ip", "-j", "route", "show", "default"])
+    try:
+        r = json.loads(route)[0]
+    except (ValueError, IndexError):
+        return None
+    dev, gw = r.get("dev"), r.get("gateway")
+    addr = None
+    try:
+        for a in json.loads(sh(["ip", "-j", "-4", "addr", "show", "dev", dev]))[0]["addr_info"]:
+            addr = a
+            break
+    except (ValueError, IndexError, KeyError):
+        pass
+    if not addr:
+        return None
+    label = sh(["nmcli", "-t", "-g", "GENERAL.CONNECTION", "dev", "show", dev]).strip() or dev
+    uuid = ""
+    for line in sh(["nmcli", "-t", "-f", "UUID,DEVICE", "con", "show", "--active"]).splitlines():
+        u, _, d = line.rpartition(":")
+        if d == dev:
+            uuid = u
+    gwmac = ""
+    for line in sh(["ip", "neigh", "show", gw or "0.0.0.0"]).splitlines():
+        m = re.search(r"lladdr ([0-9a-f:]{17})", line)
+        if m:
+            gwmac = m.group(1)
+    net_id = uuid or gwmac or label
+    cidr = ipaddress.ip_interface(f"{addr['local']}/{addr['prefixlen']}").network
+    return {"id": net_id, "label": label, "dev": dev, "cidr": str(cidr), "ip": addr["local"], "gw": gw or ""}
+
+
+def ouis():
+    out = {}
+    try:
+        with open(OUI, errors="replace") as f:
+            for line in f:
+                m = re.match(r"^([0-9A-F]{2})-([0-9A-F]{2})-([0-9A-F]{2})\s+\(hex\)\s+(.*)$", line)
+                if m:
+                    out[(m.group(1) + m.group(2) + m.group(3)).lower()] = m.group(4).strip()
+    except OSError:
+        pass
+    return out
+
+
+def maker(mac, table):
+    m = mac.replace(":", "").lower()
+    if len(m) >= 6 and int(m[1], 16) & 2:
+        return "private (randomised) address"
+    return table.get(m[:6], "unknown maker")
+
+
+def ping_sweep(cidr, own):
+    """unprivileged ICMP echo to every host; returns {ip: rtt ms}"""
+    net = ipaddress.ip_network(cidr)
+    hosts = [str(h) for h in net.hosts()]
+    if len(hosts) > MAX_HOSTS:          # big network: the /22 around us
+        hosts = [str(h) for h in ipaddress.ip_interface(f"{own}/22").network.hosts()]
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
+    except OSError:
+        return {}
+    s.setblocking(False)
+    ident = random.randint(0, 0xFFFF)
+    sent = {}
+    for i, h in enumerate(hosts):
+        if h == own:
+            continue
+        hdr = struct.pack("!BBHHH", 8, 0, 0, ident, i & 0xFFFF)
+        try:
+            s.sendto(hdr + b"mochi-radar", (h, 0))
+            sent[h] = time.monotonic()
+        except OSError:
+            pass
+        if i % 64 == 63:
+            time.sleep(0.01)
+    out, end = {}, time.monotonic() + 1.5
+    while time.monotonic() < end:
+        r, _, _ = select.select([s], [], [], 0.1)
+        if not r:
+            continue
+        try:
+            _, (ip, _) = s.recvfrom(1024)
+        except OSError:
+            continue
+        if ip in sent and ip not in out:
+            out[ip] = round((time.monotonic() - sent[ip]) * 1000, 1)
+    s.close()
+    return out
+
+
+def neighbours():
+    out = {}
+    for line in sh(["ip", "neigh"]).splitlines():
+        m = re.match(r"^(\d+\.\d+\.\d+\.\d+) .*lladdr ([0-9a-f:]{17}) (\w+)", line)
+        if m and m.group(3) not in ("FAILED", "INCOMPLETE"):
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def mdns_names():
+    if sh(["systemctl", "is-active", "avahi-daemon"]).strip() != "active":
+        return {}
+    out = {}
+    for line in sh(["avahi-browse", "-aprt", "--no-db-lookup"], timeout=4).splitlines():
+        p = line.split(";")
+        if p[0] == "=" and len(p) > 7 and p[2] == "IPv4":
+            out.setdefault(p[7], p[3].replace("\\032", " "))
+    return out
+
+
+def bluetooth():
+    show = sh(["bluetoothctl", "show"])
+    if "Powered: yes" not in show:
+        return [], False
+    devs = []
+    for line in sh(["bluetoothctl", "devices"]).splitlines():
+        m = re.match(r"Device ([0-9A-F:]{17}) (.*)", line)
+        if m:
+            info = sh(["bluetoothctl", "info", m.group(1)])
+            rssi = re.search(r"RSSI: .*?\((-?\d+)\)", info) or re.search(r"RSSI: (-?\d+)", info)
+            devs.append({"mac": m.group(1).lower(), "name": m.group(2),
+                         "connected": "Connected: yes" in info, "rssi": int(rssi.group(1)) if rssi else None})
+    return devs, True
+
+
+def scan_once(net, c, table, seen):
+    pings = ping_sweep(net["cidr"], net["ip"])
+    neigh = neighbours()
+    names = mdns_names()
+    now = time.time()
+    devices = []
+    ips = set(pings) | {ip for ip in neigh if ipaddress.ip_address(ip) in ipaddress.ip_network(net["cidr"])}
+    for ip in sorted(ips, key=lambda x: ipaddress.ip_address(x)):
+        mac = neigh.get(ip, "")
+        key = mac or ip
+        known = c["devices"].get(key, {})
+        first = seen.setdefault(key, now)
+        devices.append({"id": key, "ip": ip, "mac": mac, "kind": "wifi", "maker": maker(mac, table) if mac else "?",
+                        "rtt": pings.get(ip), "mdns": names.get(ip, ""), "name": known.get("name", ""),
+                        "color": known.get("color", ""), "watch": known.get("watch", False), "first": first,
+                        "router": ip == net["gw"]})
+    bt, bt_on = bluetooth()
+    for d in bt:
+        known = c["devices"].get(d["mac"], {})
+        first = seen.setdefault(d["mac"], now)
+        devices.append({"id": d["mac"], "ip": "", "mac": d["mac"], "kind": "bluetooth", "maker": maker(d["mac"], table),
+                        "rssi": d["rssi"], "connected": d["connected"], "mdns": d["name"],
+                        "name": known.get("name", ""), "color": known.get("color", ""),
+                        "watch": known.get("watch", False), "first": first})
+    return devices, bt_on
+
+
+def cmd_scan():
+    table = ouis()
+    seen = load(SEEN, {})
+    while True:
+        c = conf()
+        net = network()
+        out = {"t": "scan", "time": time.time(), "network": net, "devices": [], "bluetooth": False}
+        if not net:
+            out["mine"] = None
+            out["note"] = "not connected to a network"
+        else:
+            mine = c["networks"].get(net["id"], {}).get("mine")
+            out["mine"] = mine
+            if mine is True:
+                out["devices"], out["bluetooth"] = scan_once(net, c, table, seen)
+                save(SEEN, seen)
+            elif mine is False:
+                out["note"] = "this isn't your network, so the radar doesn't scan it. only your laptop is shown."
+            else:
+                out["note"] = "is this your network?"
+        try:
+            print(json.dumps(out), flush=True)
+        except BrokenPipeError:
+            return
+        time.sleep(6 if out["mine"] else 3)
+
+
+def cmd_mark(net_id, ans):
+    c = conf()
+    net = network()
+    label = net["label"] if net and net["id"] == net_id else net_id
+    c["networks"][net_id] = {"mine": ans == "yes", "label": label, "when": time.time()}
+    save(CONF, c)
+
+
+def cmd_name(dev, name):
+    c = conf()
+    d = c["devices"].setdefault(dev, {})
+    d["name"] = name[:40]
+    d.setdefault("color", PALETTE[len(c["devices"]) % len(PALETTE)])
+    save(CONF, c)
+
+
+def cmd_watch(dev, on):
+    c = conf()
+    c["devices"].setdefault(dev, {})["watch"] = on == "on"
+    save(CONF, c)
+
+
+def cmd_ports(ip):
+    c = conf()
+    net = network()
+    if not net or c["networks"].get(net["id"], {}).get("mine") is not True:
+        print(json.dumps({"t": "ports", "ip": ip, "error": "only on your own network"}))
+        return
+    if ipaddress.ip_address(ip) not in ipaddress.ip_network(net["cidr"]) or ip == net["ip"]:
+        print(json.dumps({"t": "ports", "ip": ip, "error": "not a device on this network"}))
+        return
+    xml = sh(["nmap", "-sT", "-Pn", "-T4", "--top-ports", "100", "--open", "-oX", "-", ip], timeout=90)
+    ports = [{"port": int(m.group(1)), "service": m.group(2)}
+             for m in re.finditer(r'<port protocol="tcp" portid="(\d+)"><state state="open"[^>]*/><service name="([^"]*)"', xml)]
+    print(json.dumps({"t": "ports", "ip": ip, "ports": ports}))
+
+
+def cmd_watch_sweep():
+    c = conf()
+    watched = {k: v for k, v in c["devices"].items() if v.get("watch")}
+    if not watched:
+        return
+    net = network()
+    if not net or c["networks"].get(net["id"], {}).get("mine") is not True:
+        return
+    devices, _ = scan_once(net, c, ouis(), load(SEEN, {}))
+    present = {d["id"] for d in devices}
+    state = load(os.path.expanduser("~/.local/state/mochi/radar-watch.json"), {})
+    for k, v in watched.items():
+        now_here = k in present
+        if state.get(k) is not None and state[k] != now_here:
+            name = v.get("name") or k
+            subprocess.run(["notify-send", "-a", "Mochi", f"radar: {name} {'appeared' if now_here else 'left'}",
+                            f"on {net['label']}"], capture_output=True)
+        state[k] = now_here
+    save(os.path.expanduser("~/.local/state/mochi/radar-watch.json"), state)
+
+
+def main():
+    a = sys.argv[1:]
+    if load(os.path.expanduser("~/.config/mochi/config.json"), {}).get("radar") is False:
+        return 0
+    if a[:1] == ["scan"]:
+        return cmd_scan()
+    if len(a) == 3 and a[0] == "mark" and a[2] in ("yes", "no"):
+        return cmd_mark(a[1], a[2])
+    if len(a) == 3 and a[0] == "name":
+        return cmd_name(a[1], a[2])
+    if len(a) == 3 and a[0] == "watch":
+        return cmd_watch(a[1], a[2])
+    if len(a) == 2 and a[0] == "ports":
+        return cmd_ports(a[1])
+    if a[:1] == ["watch-sweep"]:
+        return cmd_watch_sweep()
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main() or 0)
+    except KeyboardInterrupt:
+        pass

@@ -1,0 +1,7 @@
+[Unit]
+Description=Mochi radar: light sweep for watched devices (MOCHI-OS #25; exits at once if none are watched)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mochi-radar watch-sweep
+Nice=10
