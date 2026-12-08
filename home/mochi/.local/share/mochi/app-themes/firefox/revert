@@ -1,8 +1,11 @@
-ini="$HOME/.mozilla/firefox/profiles.ini"
+# Firefox 147+ keeps profiles in ~/.config/mozilla/firefox; older ones in ~/.mozilla/firefox
+root="$HOME/.config/mozilla/firefox"; [ -f "$root/profiles.ini" ] || root="$HOME/.mozilla/firefox"
+ini="$root/profiles.ini"
 [ -f "$ini" ] || { echo "nothing to revert"; exit 0; }
 for p in $(sed -n 's/^Path=//p' "$ini"); do
-    case "$p" in /*) d="$p" ;; *) d="$HOME/.mozilla/firefox/$p" ;; esac
+    case "$p" in /*) d="$p" ;; *) d="$root/$p" ;; esac
     [ -f "$d/chrome/userChrome.css" ] && sed -i '/\/\* mochi-theme start \*\//,/\/\* mochi-theme end \*\//d' "$d/chrome/userChrome.css"
+    [ -f "$d/chrome/userContent.css" ] && sed -i '/\/\* mochi-theme start \*\//,/\/\* mochi-theme end \*\//d' "$d/chrome/userContent.css"
     [ -f "$d/user.js" ] && sed -i '/\/\/ mochi-theme$/d' "$d/user.js"
 done
 echo reverted
