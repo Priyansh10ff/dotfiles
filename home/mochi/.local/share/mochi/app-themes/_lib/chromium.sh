@@ -2,9 +2,9 @@
 # Writes a Mochi theme extension (toolbar, tabs, new tab page) into the browser's own config
 # folder and loads it through the browser's user flags file. Only these two things are touched.
 mochi_chromium() {
-    act="$1"; cfg="$2"; flags="$cfg/$3"; ext="$cfg/mochi-theme"
+    act="$1"; cfg="$2"; flags="$cfg/$3"; ext="$cfg/mochi-theme"; ntp="$cfg/mochi-newtab"
     if [ "$act" = revert ]; then
-        rm -rf -- "$ext"
+        rm -rf -- "$ext" "$ntp"
         [ -f "$flags" ] && sed -i '/^# mochi-theme start$/,/^# mochi-theme end$/d' "$flags"
         echo "reverted"; return 0
     fi
@@ -30,11 +30,15 @@ mochi_chromium() {
   }
 }
 J
+    # the Mochi new tab page (mascot, greeting, clock, search, top sites); name + accent filled in here
+    rm -rf -- "$ntp"; cp -r "$(dirname "$MOCHI_RECIPE")/_lib/newtab" "$ntp"
+    accent="$(python3 -c "import json;print(json.load(open('$HOME/.local/share/mochi/colors.json')).get('primary','#e07a6a'))" 2>/dev/null || echo '#e07a6a')"
+    printf 'window.MOCHI = { name: "%s", accent: "%s" };\n' "${MOCHI_NAME:-$USER}" "$accent" > "$ntp/config.js"
     mkdir -p "$(dirname "$flags")"; touch "$flags"
     sed -i '/# mochi-theme$/d; /^# mochi-theme start$/,/^# mochi-theme end$/d' "$flags"
     {
         echo "# mochi-theme start"
-        echo "--load-extension=$ext"
+        echo "--load-extension=$ext,$ntp"
         echo "--disable-features=DisableLoadExtensionCommandLineSwitch"
         grep -q -- '--ozone-platform-hint' "$flags" || echo "--ozone-platform-hint=auto"
         echo "# mochi-theme end"
