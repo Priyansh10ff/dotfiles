@@ -5,7 +5,7 @@
   {"windows": {"<pid>": {"mem": bytes, "tree": [["renderer", 12], ...]}},
    "dests": [{"pid": <window pid>, "app": "firefox", "key": "github.com:443",
               "host": "github.com", "ip": "...", "port": 443, "proto": "tcp",
-              "country": "united states", "active": true, "unexpected": ["new"]}]}
+              "country": "united states", "cc": "US", "active": true, "unexpected": ["new"]}]}
 
 Window pids come from Hyprland (its socket). Connections come from a ConnectionSource:
 v1 is SsSource (`ss -tunpiH`, your own processes' sockets, no root). Batch 2 can drop in a
@@ -166,6 +166,20 @@ class Geo:
         except (OSError, ValueError, EOFError):
             pass
 
+    def code(self, ip):
+        """two-letter country code ("" when unknown): the traffic globe places wires with it"""
+        if not self.ready:
+            return ""
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return ""
+        starts, rows = (self.starts4, self.rows4) if a.version == 4 else (self.starts6, self.rows6)
+        i = bisect.bisect_right(starts, int(a)) - 1
+        if i < 0 or rows[i][0] < int(a) or rows[i][1] == "ZZ":
+            return ""
+        return rows[i][1]
+
     def country(self, ip):
         if not self.ready:
             return "?"
@@ -302,7 +316,7 @@ def main():
             d = dests.get(ck)
             if d is None:
                 dests[ck] = {"pid": wp, "app": app, "key": key, "host": host or "", "ip": c.ip, "port": c.port,
-                             "proto": c.proto, "country": geo.country(c.ip), "active": active, "conns": 1,
+                             "proto": c.proto, "country": geo.country(c.ip), "cc": geo.code(c.ip), "active": active, "conns": 1,
                              "unexpected": unexpected.get((app, key), [])}
             else:
                 d["active"] = d["active"] or active
