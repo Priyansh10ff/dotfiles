@@ -43,7 +43,14 @@ and a little mochi that reacts to everything your laptop does.
 - **Desktop widgets**: a clock, the weather, a GitHub contributions card, and a day/night wallpaper that follows sunrise and sunset.
 - **The mascot**: its mood follows the laptop. It gets sleepy when idle, "locked in" while the NVIDIA GPU is awake, happy while charging, hungry on low battery, and says "oops" when a command fails in fish.
 - **Power menu** (with a "reboot into Windows" tile), an **Alt+Tab** switcher and a **lock screen**.
+- **Windows-style**: an all-apps list with a Run box (Super+R), **mochi settings** generated from one schema (Super+I),
+  a **task manager** (Ctrl+Shift+Esc), snapping and snap layouts (Super+arrows, Super+Z),
+  right-click menus on taskbar tiles, the desktop and the Arch logo, file search in the launcher, an apps manager,
+  a display picker (Super+P) and "clear recents" everywhere.
 - **Matching themes** for SDDM, rEFInd, Plymouth, VS Code, GTK/Qt, kitty, the Mochi icons and a Kvantum style.
+- **Every app as Mochi as it can be**: GTK and Qt apps get Mochi shapes, colours, Fredoka, icons and one cursor; a few apps take a
+  per-app theme; the rest keep their own look inside the Mochi frame. New apps are styled the moment they're installed
+  (one note says how far). See [App styling](#app-styling).
 
 ### Mochi alive
 
@@ -57,6 +64,9 @@ and a little mochi that reacts to everything your laptop does.
 - **Lock screen guard** covers its eyes while you type your password.
 - **Wake-up**: a sleeping mochi in rEFInd, one eye opening in the splash, a yawn at login and a wave on the desktop.
 - **Screensaver**: after 3 minutes idle, doodle pets (mochis, cats, bunnies, frogs, a ghost) play on top of your real windows. Any input scatters them.
+  An alarm-clock mochi stands on the ground with the real time. Every quarter hour it rings, and the pets line up for a
+  parade behind a little flag. On the ground they water flowers (the garden keeps growing while the saver runs), kick a
+  ball around, have a picnic and blow bubbles. Preview with Super+Ctrl+M, ring it with `qs ipc -c ii call mochiSaver ring`.
 
 ### Mochi OS
 
@@ -128,7 +138,16 @@ Run them as `sudo bash ~/dotfiles/scripts/<script>`, then reboot for the boot an
 
 | Keys | Action |
 |---|---|
-| <kbd>Super</kbd> | Launcher |
+| <kbd>Super</kbd> | Launcher (apps, files, maths) |
+| <kbd>Super</kbd> + <kbd>R</kbd> | All apps and the Run box |
+| <kbd>Super</kbd> + <kbd>I</kbd> | Mochi settings |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> | Task manager |
+| <kbd>Super</kbd> + <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Snap halves and quarters, maximize, restore then minimize (tiled windows move in the layout) |
+| <kbd>Super</kbd> + <kbd>Z</kbd> | Snap layouts |
+| <kbd>Super</kbd> + <kbd>1</kbd>..<kbd>9</kbd> | Workspace n (end-4's default) |
+| <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> | Quick admin menu (also: right-click the Arch logo) |
+| <kbd>Super</kbd> + <kbd>E</kbd> | Files (Dolphin at home) |
+| <kbd>Super</kbd> + <kbd>P</kbd> | Displays: pc screen only, duplicate, extend, second screen only |
 | <kbd>Super</kbd> + <kbd>H</kbd> | Dashboard |
 | <kbd>Super</kbd> + <kbd>V</kbd> / <kbd>.</kbd> | Clipboard / emoji |
 | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Camera screenshot |
@@ -136,7 +155,20 @@ Run them as `sudo bash ~/dotfiles/scripts/<script>`, then reboot for the boot an
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Throw this window's app to a friend |
 | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd> | Hoodie mode |
 | <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>M</kbd> | Screensaver preview |
-| <kbd>Alt</kbd> + <kbd>Tab</kbd>, <kbd>Alt</kbd> + <kbd>F4</kbd>, <kbd>Super</kbd> + <kbd>D</kbd>, <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Windows-style: switch, close, desktop, terminal |
+| <kbd>Alt</kbd> + <kbd>Tab</kbd>, <kbd>Alt</kbd> + <kbd>F4</kbd>, <kbd>Super</kbd> + <kbd>D</kbd>, <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Switch, close, desktop, terminal |
+
+end-4's actions that used these keys moved, none were removed:
+
+| end-4 action | Was | Now |
+|---|---|---|
+| end-4 settings | <kbd>Super</kbd> + <kbd>I</kbd> | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
+| System monitor | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>Esc</kbd> |
+| Text recognition (OCR) | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> |
+| Pin window | <kbd>Super</kbd> + <kbd>P</kbd> | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> |
+| Move focus | <kbd>Super</kbd> + arrows | <kbd>Super</kbd> + <kbd>Alt</kbd> + arrows |
+| File manager | <kbd>Super</kbd> + <kbd>E</kbd> | same key, now Dolphin at home |
+
+Mochi's own keys can be changed in mochi settings > windows-style keys (written to `~/.config/mochi/keys.lua`).
 
 ## Friends: the link between laptops
 
@@ -183,10 +215,34 @@ refuses it. The friends tab also has a switch that turns the whole link off.
 **Testing on one laptop:** `systemctl --user start mochi-linkd-test` runs a pretend "test friend" on 127.0.0.1:47801.
 Talk to it with `mochi-link --test ...`.
 
+## App styling
+
+How far each kind of app can be styled. `mochi-style-apps --list` shows where every installed app lands, and mochi settings > app styling
+has a switch per app and "restyle all now". `mochi-apply` runs the same pass.
+
+| App kind | Level | What it gets |
+|---|---|---|
+| GTK 3 / GTK 4 / libadwaita (Thunar, pwvucontrol, SongRec…) | full | Mochi colours, pill buttons, ink-bordered entries, mint switches, accent selections, ink tooltips, thin scrollbars, Fredoka, Mochi icons |
+| Qt 6 (Dolphin, Ark, System Settings…) | full | the Mochi Kvantum style, kdeglobals colours, Fredoka, Mochi icons |
+| Qt 5 | full once `kvantum-qt5` is installed | none installed here, so nothing to do |
+| Flatpak GTK / Qt (present and future) | full | global `flatpak override --user`: GTK CSS, Kvantum, icons, fonts, cursor; the Kvantum runtime is added when the first Qt Flatpak appears |
+| Brave, Chrome, Chromium | themed | a generated Mochi theme extension, loaded through the browser's own flags file |
+| Firefox | themed | `userChrome.css` plus the pref that enables it (after its first start makes a profile) |
+| Spotify | themed with spicetify | only if spicetify is already installed; it is never installed for you |
+| Discord | themed in Vesktop / Vencord | a Mochi CSS theme; the official client is never patched |
+| Obsidian | themed | a CSS snippet in every vault |
+| kitty, fuzzel, hyprlock | full | Mochi colours from `render.py` |
+| Electron (Claude, VS Code), Slint, Java, Wine, games | frame only | hyprbars title bar, ink border, hard shadow, light mode through the portal, native Wayland. VS Code keeps its own theme |
+| Apps run as root (Timeshift) | frame only | root's settings, not yours |
+
+Recipes live in `home/mochi/.local/share/mochi/app-themes/<app>/` (`detect`, `apply`, `revert`, `description`, optional `needs`).
+They only write to your own config, are marked so they can be removed, and are safe to run twice. A user `systemd` path unit
+(`mochi-style-apps.path`) watches the application folders and costs nothing at rest.
+
 ## Configuration
 
 Every feature can be switched off in `~/.config/mochi/config.json` (stowed from `home/mochi`). They're all on by
-default. Animations pause in fullscreen, while locked and on power-saver.
+default. Animations pause in fullscreen, while locked and on power-saver (the screensaver still runs).
 
 <details>
 <summary>All switches</summary>
@@ -194,9 +250,15 @@ default. Animations pause in fullscreen, while locked and on power-saver.
 | Group | Keys |
 |---|---|
 | Alive | `squishyWindows`, `flavours`, `livingMochi`, `mochiWatchCursor`, `mochiDance`, `mochiDizzy`, `mochiNaps`, `mochiHideInFullscreen`, `bongo`, `island`, `liveWallpaper`, `cameraScreenshot`, `lockGuard`, `wakeUp` |
-| Screensaver | `saver.enable`, `saver.startAfterSec` (180), `saver.tint` (`light` / `medium` / `strong` / `hide`), `saver.count` (`auto` or a number), `saver.clock`, `saver.weatherExtras` |
+| Screensaver | `saver.enable`, `saver.startAfterSec` (180), `saver.tint` (`light` / `medium` / `strong` / `hide`), `saver.count` (`auto` or a number), `saver.clock`, `saver.clockStyle` (`cute` / `pill`), `saver.weatherExtras` |
 | Mochi OS | `life` (`enable`, `birthday` as `"MM-DD"`), `sudoCrown`, `xray`, `trap`, `sixthSense`, `bubble`, `glassPipe`, `radar`, `hoodie`, `tastingRoom`, `dojo` |
 | Link | `link`, `visits`, `portal`, `liveWindow`, `borrowGpu` |
+| Windows-style | `windowsKeys.snap`, `windowsKeys.allApps`, `windowsKeys.taskManager`, `windowsKeys.menus`, `launcher.fileSearch`, `keys.<name>` (combos) |
+| Privacy | `privacy.noRecents` (off) |
+| App styling | `appStyle.shapes`, `appStyle.fredoka`, `appStyle.auto` (the note for new apps), `appStyle.optOut` (app ids) |
+
+Mochi settings (Super+I) shows all of these, generated from
+`shell/dots/.config/quickshell/ii/modules/mochi/settings/settings-schema.json`. `mochi-config get/set/unset` does the same from a terminal.
 
 State lives in `~/.local/state/mochi/`.
 
