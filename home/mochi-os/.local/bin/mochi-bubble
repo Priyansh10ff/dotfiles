@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""mochi-bubble: run an app sealed off with bubblewrap (MOCHI-OS #28), optionally with a glass
+pipe (#35: its HTTPS readable through mitmdump, trusted only inside that bubble).
+
+  mochi-bubble run <app.desktop id | command...>   start (or reuse) the app's bubble
+  mochi-bubble list                                 bubbles as JSON
+  mochi-bubble set <name> <hole> <value>            net on|off, folder <path>|"", folderRw on|off,
+                                                    camera on|off, glass on|off
+  mochi-bubble pop <name>                           delete the bubble (its home, captures)
+  mochi-bubble keep <name>                          keep it for next time
+
+Each bubble: ~/.local/share/mochi/bubbles/<name>/{bubble.json, home/, glass/}
+  - new user, PID, IPC, UTS, cgroup namespaces; network namespace unless the "net" hole is on
+  - read-only /usr, /etc, /opt; a private home; no access to your real home
+  - passes the Wayland socket, PipeWire/Pulse (sound), fonts, and the Intel GPU's /dev/dri
+    nodes. Never the NVIDIA devices. No X11, no D-Bus session bus.
+Running bubbles are listed in $XDG_RUNTIME_DIR/mochi/bubbles.json; their windows get the
+Hyprland tag "mochi-bubble" (sky border via custom/rules.lua).
+"""
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+ROOT = os.path.join(HOME, ".local/share/mochi/bubbles")
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "mochi")
+STATE = os.path.join(RUN, "bubbles.json")
+XDG_RT = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+ADDON = os.path.expanduser("~/.local/lib/mochi/glass_addon.py")
+DEFAULT_HOLES = {"net": False, "folder": "", "folderRw": False, "camera": False, "glass": False}
+
+
+# ---------------------------------------------------------------- state files
+def update_state(name, value):
+    os.makedirs(RUN, exist_ok=True)
+    with open(STATE + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            with open(STATE) as f:
+                st = json.load(f)
+        except (OSError, ValueError):
+            st = {}
+        if value is None:
+            st.pop(name, None)
+        else:
+            st[name] = value
+        tmp = STATE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(st, f)
+        os.replace(tmp, STATE)
+
+
+def read_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def bdir(name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
+        sys.exit(f"bad bubble name: {name}")
+    d = os.path.join(ROOT, name)
+    if os.path.dirname(os.path.realpath(d)) != os.path.realpath(ROOT):
+        sys.exit("bubble path escapes the bubbles folder")
+    return d
+
+
+def load_conf(name):
+    try:
+        with open(os.path.join(bdir(name), "bubble.json")) as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        c = {"name": name}
+    c.setdefault("holes", {})
+    for k, v in DEFAULT_HOLES.items():
+        c["holes"].setdefault(k, v)
+    return c
+
+
+def save_conf(c):
+    d = bdir(c["name"])
+    os.makedirs(os.path.join(d, "home"), exist_ok=True)
+    tmp = os.path.join(d, "bubble.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(c, f, indent=1)
+    os.replace(tmp, os.path.join(d, "bubble.json"))
+
+
+# ---------------------------------------------------------------- apps
+def find_desktop(app_id):
+    app_id = app_id[:-8] if app_id.endswith(".desktop") else app_id
+    dirs = [os.path.join(HOME, ".local/share/applications"), "/usr/share/applications",
+            "/var/lib/flatpak/exports/share/applications"]
+    for d in dirs:
+        for cand in (f"{app_id}.desktop", f"{app_id.lower()}.desktop"):
+            p = os.path.join(d, cand)
+            if os.path.isfile(p):
+                return p
+    low = app_id.lower()
+    for d in dirs:
+        try:
+            for f in os.listdir(d):
+                if f.endswith(".desktop") and (f[:-8].lower() == low or f[:-8].lower().endswith("." + low)):
+                    return os.path.join(d, f)
+        except OSError:
+            pass
+    return None
+
+
+def desktop_exec(path):
+    name, cmd = None, None
+    with open(path, errors="replace") as f:
+        sect = None
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                sect = line
+            elif sect == "[Desktop Entry]":
+                if line.startswith("Exec=") and cmd is None:
+                    cmd = line[5:]
+                elif line.startswith("Name=") and name is None:
+                    name = line[5:]
+    if not cmd:
+        return None, None
+    args = [a for a in shlex.split(cmd) if not re.fullmatch(r"%[a-zA-Z]", a)]
+    return args, name
+
+
+def slug(s):
+    s = re.sub(r"[^a-z0-9._-]+", "-", s.lower()).strip("-.")
+    return (s or "app")[:40]
+
+
+# ---------------------------------------------------------------- sandbox
+def intel_dri():
+    out = []
+    for n in sorted(os.listdir("/sys/class/drm")):
+        if not re.fullmatch(r"(card|renderD)\d+", n):
+            continue
+        try:
+            drv = os.path.basename(os.readlink(f"/sys/class/drm/{n}/device/driver"))
+        except OSError:
+            continue
+        if drv in ("i915", "xe"):
+            out.append(f"/dev/dri/{n}")
+    return out
+
+
+def bwrap_args(c, home, proxy_dir=None):
+    h = c["holes"]
+    a = ["bwrap", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try",
+         "--die-with-parent", "--new-session", "--hostname", "bubble",
+         "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin",
+         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+         "--ro-bind", "/etc", "/etc", "--ro-bind-try", "/opt", "/opt",
+         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp",
+         "--dir", "/run", "--tmpfs", XDG_RT, "--chmod", "0700", XDG_RT,
+         "--bind", home, HOME, "--chdir", HOME,
+         "--ro-bind-try", os.path.join(HOME, ".local/share/fonts"), os.path.join(HOME, ".local/share/fonts"),
+         "--ro-bind-try", "/sys/dev/char", "/sys/dev/char", "--ro-bind-try", "/sys/devices", "/sys/devices"]
+    if not h["net"] or h["glass"]:
+        a.append("--unshare-net")
+    else:
+        a += ["--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve"]
+    wl = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+    a += ["--ro-bind", os.path.join(XDG_RT, wl), os.path.join(XDG_RT, wl)]
+    for s in ("pipewire-0", "pulse/native"):
+        p = os.path.join(XDG_RT, s)
+        if os.path.exists(p):
+            a += ["--ro-bind", p, p]
+    for dev in intel_dri():                       # Intel GPU only; never /dev/nvidia*
+        a += ["--dev-bind", dev, dev]
+    if h["camera"]:
+        for n in sorted(os.listdir("/dev")):
+            if n.startswith("video"):
+                a += ["--dev-bind", f"/dev/{n}", f"/dev/{n}"]
+    if h["folder"]:
+        f = os.path.realpath(os.path.expanduser(h["folder"]))
+        if f.startswith(HOME + "/") and os.path.isdir(f):
+            a += ["--bind" if h["folderRw"] else "--ro-bind", f, f]
+    if proxy_dir:
+        a += ["--ro-bind", proxy_dir, "/run/glass"]
+    env = {"HOME": HOME, "XDG_RUNTIME_DIR": XDG_RT, "WAYLAND_DISPLAY": wl, "XDG_SESSION_TYPE": "wayland",
+           "PATH": "/usr/local/bin:/usr/bin", "LANG": os.environ.get("LANG", "C.UTF-8"),
+           "MOZ_ENABLE_WAYLAND": "1", "QT_QPA_PLATFORM": "wayland", "GDK_BACKEND": "wayland",
+           "ELECTRON_OZONE_PLATFORM_HINT": "wayland", "MOCHI_BUBBLE": c["name"],
+           "XCURSOR_THEME": os.environ.get("XCURSOR_THEME", ""), "XCURSOR_SIZE": os.environ.get("XCURSOR_SIZE", "24")}
+    a += ["--clearenv"]
+    for k, v in env.items():
+        if v:
+            a += ["--setenv", k, v]
+    return a
+
+
+# ---------------------------------------------------------------- glass pipe
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def start_glass(c, home):
+    d = os.path.join(bdir(c["name"]), "glass")
+    conf = os.path.join(d, "conf")
+    os.makedirs(conf, exist_ok=True)
+    sockdir = os.path.join(RUN, f"glass-{c['name']}")
+    os.makedirs(sockdir, exist_ok=True)
+    sock = os.path.join(sockdir, "proxy.sock")
+    if os.path.exists(sock):
+        os.unlink(sock)
+    port = free_port()
+    log = open(os.path.join(d, "mitmdump.log"), "w")
+    mitm = subprocess.Popen(["mitmdump", "--listen-host", "127.0.0.1", "--listen-port", str(port),
+                             "--set", f"confdir={conf}", "--set", "flow_detail=0", "-q",
+                             "-s", ADDON, "--set", f"glass_out={os.path.join(d, 'flows.jsonl')}"],
+                            stdout=log, stderr=log, start_new_session=True)
+    bridge = subprocess.Popen(["socat", f"UNIX-LISTEN:{sock},fork,mode=600", f"TCP:127.0.0.1:{port}"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    ca = os.path.join(conf, "mitmproxy-ca-cert.pem")
+    for _ in range(100):
+        if os.path.exists(ca) and os.path.exists(sock):
+            break
+        time.sleep(0.1)
+    # trust the bubble's own CA inside the bubble only: a bundle in its home + its NSS store
+    gdir = os.path.join(home, ".glass")
+    os.makedirs(gdir, exist_ok=True)
+    bundle = os.path.join(gdir, "ca-bundle.pem")
+    with open(bundle, "w") as out:
+        for src in ("/etc/ssl/certs/ca-certificates.crt", ca):
+            try:
+                with open(src) as f:
+                    out.write(f.read() + "\n")
+            except OSError:
+                pass
+    nss = os.path.join(home, ".pki/nssdb")
+    os.makedirs(nss, exist_ok=True)
+    if not os.path.exists(os.path.join(nss, "cert9.db")):
+        subprocess.run(["certutil", "-N", "-d", f"sql:{nss}", "--empty-password"], capture_output=True)
+    subprocess.run(["certutil", "-D", "-d", f"sql:{nss}", "-n", "mochi-glass"], capture_output=True)
+    subprocess.run(["certutil", "-A", "-d", f"sql:{nss}", "-t", "C,,", "-n", "mochi-glass", "-i", ca],
+                   capture_output=True)
+    env = {"SSL_CERT_FILE": f"{HOME}/.glass/ca-bundle.pem", "REQUESTS_CA_BUNDLE": f"{HOME}/.glass/ca-bundle.pem",
+           "CURL_CA_BUNDLE": f"{HOME}/.glass/ca-bundle.pem", "NODE_EXTRA_CA_CERTS": f"{HOME}/.glass/ca-bundle.pem",
+           "GIT_SSL_CAINFO": f"{HOME}/.glass/ca-bundle.pem"}
+    for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        env[k] = "http://127.0.0.1:8080"
+    env["no_proxy"] = env["NO_PROXY"] = "localhost,127.0.0.1"
+    return [mitm, bridge], sockdir, env
+
+
+# ---------------------------------------------------------------- windows
+def hypr(cmd):
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(1)
+        s.connect(os.path.join(XDG_RT, "hypr", sig, ".socket.sock"))
+        s.sendall(cmd.encode())
+        data = b""
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            data += b
+        return data.decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def descendants(root):
+    kids = {}
+    for n in os.listdir("/proc"):
+        if not n.isdigit():
+            continue
+        try:
+            with open(f"/proc/{n}/stat") as f:
+                s = f.read()
+            ppid = int(s[s.rfind(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        kids.setdefault(ppid, []).append(int(n))
+    out, stack = set(), [root]
+    while stack:
+        p = stack.pop()
+        if p in out:
+            continue
+        out.add(p)
+        stack.extend(kids.get(p, []))
+    return out
+
+
+HINTS = [(r"(network is unreachable|could not resolve|name resolution|getaddrinfo|ENOTFOUND|net::ERR)", "network"),
+         (r"(cannot open display|no display|x11|xcb|XOpenDisplay)", "X11 (not available in a bubble)"),
+         (r"(dbus|org\.freedesktop)", "a D-Bus session (not offered in bubbles)"),
+         (r"(permission denied|EACCES|read-only file system)", "a folder (allow one folder)"),
+         (r"(no such file or directory).*(lib|\.so)", "a system library outside /usr"),
+         (r"(GPU process|EGL|vulkan|drm)", "the GPU (try again; NVIDIA is never passed)")]
+
+
+def guess_hint(text):
+    for pat, need in HINTS:
+        if re.search(pat, text, re.I):
+            return need
+    return ""
+
+
+# ---------------------------------------------------------------- commands
+def cmd_run(argv):
+    force_name = None
+    if argv[:1] == ["--name"] and len(argv) >= 3:
+        force_name, argv = slug(argv[1]), argv[2:]
+    if not argv:
+        sys.exit("usage: mochi-bubble run [--name N] <app id | command...>")
+    desktop = find_desktop(argv[0]) if len(argv) == 1 and "/" not in argv[0] else None
+    if desktop:
+        exec_args, title = desktop_exec(desktop)
+        if not exec_args:
+            sys.exit(f"no Exec line in {desktop}")
+        name = slug(os.path.basename(desktop)[:-8].split(".")[-1])
+    else:
+        exec_args, title = argv, os.path.basename(argv[0])
+        name = slug(os.path.basename(argv[0]))
+    name = force_name or name
+    if name in read_state() and read_state()[name].get("status") == "running":
+        sys.exit(f"bubble {name} is already running")
+    c = load_conf(name)
+    c.update({"name": name, "title": title or name, "exec": exec_args, "desktop": desktop or ""})
+    if not os.path.exists(os.path.join(bdir(name), "bubble.json")):
+        c["created"] = time.time()
+    save_conf(c)
+    home = os.path.join(bdir(name), "home")
+    helpers, sockdir, extra_env = [], None, {}
+    if c["holes"]["glass"]:
+        if shutil.which("mitmdump") is None:
+            sys.exit("glass pipe needs mitmproxy")
+        helpers, sockdir, extra_env = start_glass(c, home)
+    args = bwrap_args(c, home, sockdir)
+    for k, v in extra_env.items():
+        args += ["--setenv", k, v]
+    r_info, w_info = os.pipe()
+    args += ["--info-fd", str(w_info), "--"]
+    if sockdir:     # inside: the app's only way out is 127.0.0.1:8080 -> unix socket -> mitmdump
+        args += ["sh", "-c", 'socat TCP-LISTEN:8080,bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/glass/proxy.sock & '
+                 'sleep 0.3; exec "$@"', "sh"]
+    args += exec_args
+    errlog = os.path.join(bdir(name), "last-run.log")
+    started = time.time()
+    with open(errlog, "w") as err:
+        p = subprocess.Popen(args, stdout=err, stderr=subprocess.STDOUT, pass_fds=(w_info,))
+    os.close(w_info)
+    child = p.pid
+    try:
+        info = json.loads(os.read(r_info, 4096).decode() or "{}")
+        child = info.get("child-pid", p.pid)
+    except (OSError, ValueError):
+        pass
+    os.close(r_info)
+    rec = {"name": name, "title": c["title"], "pid": p.pid, "child": child, "started": started, "status": "running",
+           "holes": c["holes"], "windows": []}
+    update_state(name, rec)
+
+    def stop(*_):
+        try:
+            p.terminate()
+        except OSError:
+            pass
+    signal.signal(signal.SIGTERM, stop)
+    tagged = set()
+    while p.poll() is None:
+        pids = descendants(p.pid)
+        try:
+            clients = json.loads(hypr("j/clients") or "[]")
+        except ValueError:
+            clients = []
+        wins = [cl["address"] for cl in clients if cl.get("pid") in pids]
+        for a in wins:
+            if a not in tagged:
+                hypr(f"/dispatch hl.dsp.window.tag({{ tag = '+mochi-bubble', window = 'address:{a}' }})")
+                tagged.add(a)
+        if wins != rec["windows"]:
+            rec["windows"] = wins
+            update_state(name, rec)
+        time.sleep(1.5)
+    for h in helpers:
+        try:
+            os.killpg(h.pid, signal.SIGTERM)
+            h.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(h.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if sockdir:
+        shutil.rmtree(sockdir, ignore_errors=True)
+    code = p.returncode
+    try:
+        with open(errlog, errors="replace") as f:
+            tail = f.read()[-6000:]
+    except OSError:
+        tail = ""
+    quick = time.time() - started < 12
+    rec.update({"status": "ended", "code": code, "windows": [], "ended": time.time(),
+                "failed": bool(code) and quick, "hint": guess_hint(tail) if (code and quick) else ""})
+    update_state(name, rec)
+    return code
+
+
+def cmd_list():
+    out = []
+    st = read_state()
+    if os.path.isdir(ROOT):
+        for n in sorted(os.listdir(ROOT)):
+            c = load_conf(n) if os.path.isfile(os.path.join(ROOT, n, "bubble.json")) else None
+            if c:
+                c["runtime"] = st.get(n)
+                out.append(c)
+    print(json.dumps(out))
+
+
+def cmd_set(name, hole, value):
+    c = load_conf(name)
+    if hole not in DEFAULT_HOLES:
+        sys.exit(f"holes: {', '.join(DEFAULT_HOLES)}")
+    if hole == "folder":
+        v = value
+        if v:
+            real = os.path.realpath(os.path.expanduser(v))
+            if not real.startswith(HOME + "/") or not os.path.isdir(real):
+                sys.exit("folder must be an existing folder inside your home")
+            v = real
+        c["holes"]["folder"] = v
+    else:
+        c["holes"][hole] = value in ("on", "true", "1", "yes")
+    save_conf(c)
+    print(json.dumps(c["holes"]))
+
+
+def cmd_pop(name):
+    d = bdir(name)
+    st = read_state().get(name)
+    if st and st.get("status") == "running":
+        sys.exit("still running: close the app first")
+    if os.path.isdir(d):
+        shutil.rmtree(d)
+    update_state(name, None)
+    print(f"popped {name}")
+
+
+def cmd_keep(name):
+    st = read_state().get(name)
+    if st:
+        update_state(name, None)
+    print(f"kept {name}")
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        print(__doc__)
+        return 0
+    if a[0] == "run":
+        return cmd_run(a[1:])
+    if a[0] == "list":
+        return cmd_list()
+    if a[0] == "set" and len(a) == 4:
+        return cmd_set(a[1], a[2], a[3])
+    if a[0] == "pop" and len(a) == 2:
+        return cmd_pop(a[1])
+    if a[0] == "keep" and len(a) == 2:
+        return cmd_keep(a[1])
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)
