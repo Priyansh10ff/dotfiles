@@ -18,3 +18,4 @@ home/mochi/.local/share/mochi/link/
 home/mochi/.local/share/mochi/link-test/
 home/mochi/.local/share/mochi/jobs/
 __pycache__/
+home/mochi/.config/mochi/keys.lua

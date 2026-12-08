@@ -180,6 +180,15 @@ class Geo:
         return self.names.get(cc, cc.lower())
 
 
+def no_recents():
+    """MOCHI-WIN #2: privacy.noRecents in ~/.config/mochi/config.json means: write no history."""
+    try:
+        with open(os.path.expanduser("~/.config/mochi/config.json")) as f:
+            return bool((json.load(f).get("privacy") or {}).get("noRecents"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 # ---------------------------------------------------------------- seen-list
 class Seen:
     def __init__(self):
@@ -219,7 +228,7 @@ class Seen:
         return why
 
     def save(self):
-        if not self.dirty:
+        if not self.dirty or no_recents():
             return
         os.makedirs(os.path.dirname(SEEN), exist_ok=True)
         tmp = SEEN + ".tmp"

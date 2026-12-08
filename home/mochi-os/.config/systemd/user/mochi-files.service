@@ -1,0 +1,8 @@
+[Unit]
+Description=Mochi: rebuild the private launcher file index (~/.cache/mochi/files.db, your home only)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mochi-files index
+Nice=19
+IOSchedulingClass=idle

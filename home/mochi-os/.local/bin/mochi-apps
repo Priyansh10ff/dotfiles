@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""mochi-apps: the apps list behind mochi settings > apps (MOCHI-WIN #9).
+
+  mochi-apps list                 JSON: every app with a launcher entry (name, icon, source, package, size)
+  mochi-apps check <pkg>          JSON: what `pacman -Rns` would take, and whether that hits a protected package
+  mochi-apps terminal <pkg>       open kitty with `pacman -Rns --print <pkg>`; the removal itself is typed by you
+  mochi-apps flatpak-remove <id>  uninstall a *user* flatpak app (the settings page asks first)
+
+Nothing here removes a pacman package. Read-only except flatpak-remove (user installation only).
+"""
+import configparser
+import fnmatch
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+CACHE = os.path.join(HOME, ".cache/mochi/apps.json")
+DIRS = [
+    ("/usr/share/applications", "system"),
+    ("/var/lib/flatpak/exports/share/applications", "flatpak-system"),
+    (os.path.join(HOME, ".local/share/flatpak/exports/share/applications"), "flatpak-user"),
+    (os.path.join(HOME, ".local/share/applications"), "local"),
+]
+# never offered for removal, nor anything whose `pacman -Rns` would take one of these
+PROTECTED = [
+    "base", "base-devel", "linux", "linux-*", "linux-firmware*", "systemd", "systemd-*", "glibc", "pacman",
+    "sudo", "grub", "efibootmgr", "refind", "mkinitcpio", "hyprland", "hyprland-*", "hypr*", "quickshell*",
+    "sddm", "sddm-*", "networkmanager", "networkmanager-*", "pipewire", "pipewire-*", "wireplumber",
+    "nvidia*", "lib32-nvidia*", "mesa", "lib32-mesa", "vulkan-*", "xdg-desktop-portal*", "qt6-base",
+    "qt6-declarative", "illogical-impulse-*", "kitty", "dolphin", "plocate", "fd", "python", "python-psutil",
+    # Mochi OS helpers (scripts/mochi-os-prep.sh)
+    "jq", "socat", "hwdata", "bubblewrap", "mitmproxy", "nmap", "podman", "passt", "qemu-base", "waypipe",
+    "avahi", "nvidia-container-toolkit", "cliphist", "wl-clipboard", "ydotool", "wtype", "timeshift", "stow",
+]
+
+
+def run(cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def protected_set():
+    out = run(["pacman", "-Qq"])
+    installed = out.stdout.split() if out and out.returncode == 0 else []
+    prot = {p for p in installed if any(fnmatch.fnmatchcase(p, pat) for pat in PROTECTED)}
+    # what end-4's meta packages pull in is protected too
+    metas = [p for p in installed if p.startswith("illogical-impulse-")]
+    if metas:
+        info = run(["pacman", "-Qi"] + metas)
+        if info and info.stdout:
+            for block in re.findall(r"^Depends On\s*:(.*(?:\n\s{2,}.*)*)", info.stdout, re.M):
+                for d in block.split():
+                    d = re.split(r"[<>=]", d)[0]
+                    if d and d != "None":
+                        prot.add(d)
+    return prot
+
+
+def read_desktop(path):
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            cp.read_string(f.read())
+        e = cp["Desktop Entry"]
+    except Exception:
+        return None
+    if e.get("Type", "Application") != "Application" or e.get("NoDisplay", "false").lower() == "true":
+        return None
+    if e.get("Hidden", "false").lower() == "true":
+        return None
+    return {"name": e.get("Name", ""), "icon": e.get("Icon", ""), "exec": e.get("Exec", "")}
+
+
+def list_apps():
+    entries = {}
+    for d, kind in DIRS:
+        if not os.path.isdir(d):
+            continue
+        for n in sorted(os.listdir(d)):
+            if not n.endswith(".desktop"):
+                continue
+            p = os.path.join(d, n)
+            info = read_desktop(p)
+            if not info or not info["name"]:
+                continue
+            app_id = n[:-8]
+            entries[app_id] = dict(info, id=app_id, path=os.path.realpath(p), kind=kind)  # later dirs win
+    apps = list(entries.values())
+
+    # pacman owners in one call
+    sys_paths = [a["path"] for a in apps if a["kind"] == "system"]
+    owner = {}
+    if sys_paths:
+        out = run(["pacman", "-Qo"] + sys_paths)
+        for line in (out.stdout if out else "").splitlines():
+            m = re.match(r"^(.*) is owned by (\S+) ", line)
+            if m:
+                owner[m.group(1)] = m.group(2)
+    pkgs = sorted(set(owner.values()))
+    sizes = {}
+    if pkgs:
+        out = run(["pacman", "-Qi"] + pkgs)
+        name = None
+        for line in (out.stdout if out else "").splitlines():
+            if line.startswith("Name "):
+                name = line.split(":", 1)[1].strip()
+            elif line.startswith("Installed Size") and name:
+                v = line.split(":", 1)[1].strip().split()
+                mult = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3}.get(v[1] if len(v) > 1 else "B", 1)
+                try:
+                    sizes[name] = int(float(v[0]) * mult)
+                except ValueError:
+                    pass
+    out = run(["pacman", "-Qmq"])
+    foreign = set(out.stdout.split()) if out and out.returncode == 0 else set()
+    fl = {}
+    out = run(["flatpak", "list", "--app", "--columns=application,size,installation"])
+    for line in (out.stdout if out else "").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3:
+            fl[parts[0]] = (parts[1], parts[2])
+    prot = protected_set()
+
+    res = []
+    for a in apps:
+        r = {"id": a["id"], "name": a["name"], "icon": a["icon"], "source": "local", "pkg": "", "size": 0,
+             "protected": False}
+        if a["kind"].startswith("flatpak"):
+            size, inst = fl.get(a["id"], ("", "system" if a["kind"] == "flatpak-system" else "user"))
+            r.update(source="flatpak", pkg=a["id"], flatpakUser=(inst == "user"), size=parse_size(size))
+        elif a["kind"] == "system":
+            p = owner.get(a["path"], "")
+            r.update(source="aur" if p in foreign else "pacman", pkg=p, size=sizes.get(p, 0),
+                     protected=(p in prot) or not p)
+        res.append(r)
+    res.sort(key=lambda r: r["name"].lower())
+    return res
+
+
+def parse_size(s):
+    m = re.match(r"([\d.,]+)\s*([kMGT]?B)", s or "")
+    if not m:
+        return 0
+    mult = {"B": 1, "kB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3, "TB": 1000 ** 4}[m.group(2)]
+    return int(float(m.group(1).replace(",", ".")) * mult)
+
+
+def check(pkg):
+    prot = protected_set()
+    if pkg in prot:
+        return {"ok": False, "pkg": pkg, "removes": [pkg], "blocked": [pkg], "why": "protected"}
+    out = run(["pacman", "-Rs", "--print", "--print-format", "%n", pkg])  # -n (nosave) cannot be combined with --print
+    if not out or out.returncode != 0:
+        msg = (out.stderr if out else "pacman did not answer").strip().splitlines()
+        return {"ok": False, "pkg": pkg, "removes": [], "blocked": [], "why": msg[-1] if msg else "pacman refused"}
+    removes = [l.strip() for l in out.stdout.splitlines() if l.strip()]
+    blocked = sorted(set(removes) & prot)
+    return {"ok": not blocked, "pkg": pkg, "removes": removes, "blocked": blocked,
+            "why": "would remove protected packages" if blocked else ""}
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip()); return 0
+    cmd = argv[1]
+    if cmd == "list":
+        res = list_apps()
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        tmp = CACHE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(res, f)
+        os.replace(tmp, CACHE)
+        print(json.dumps(res)); return 0
+    if cmd == "check" and len(argv) == 3:
+        print(json.dumps(check(argv[2]))); return 0
+    if cmd == "terminal" and len(argv) == 3:
+        pkg = argv[2]
+        if not re.fullmatch(r"[a-z0-9@._+-]+", pkg):
+            print("bad package name", file=sys.stderr); return 2
+        c = check(pkg)
+        if not c["ok"]:
+            print(json.dumps(c)); return 1
+        q = shlex.quote(pkg)
+        script = (f"echo 'mochi: this is what removing {pkg} would take:'; echo; pacman -Rs --print {q}; echo; "
+                  f"echo 'nothing has been removed. to remove it, type it yourself:'; echo '  sudo pacman -Rns {pkg}'; "
+                  "echo; exec \"${SHELL:-bash}\"")
+        subprocess.Popen(["kitty", "--title", f"remove {pkg}", "sh", "-c", script], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(json.dumps({"ok": True})); return 0
+    if cmd == "flatpak-remove" and len(argv) == 3:
+        app = argv[2]
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", app):
+            return 2
+        out = run(["flatpak", "list", "--user", "--app", "--columns=application"])
+        if not out or app not in out.stdout.split():
+            print(json.dumps({"ok": False, "why": "not a user flatpak"})); return 1
+        r = run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", app])
+        print(json.dumps({"ok": bool(r and r.returncode == 0)})); return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
