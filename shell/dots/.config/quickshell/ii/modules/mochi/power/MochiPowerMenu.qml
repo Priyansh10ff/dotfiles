@@ -11,7 +11,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.mochi
 
-// K06 power menu: "leaving already?" with a waving mochi.
+// K06 power menu: "tussi jaa rahe ho? tussi na jao!" (with emoji) and a waving mochi.
 // Replaces end-4's SessionScreen; same IPC target ("session") and shortcuts,
 // so Ctrl+Alt+Delete still opens it. Adds "boot to windows" (one-shot UEFI BootNext).
 Scope {
@@ -100,7 +100,7 @@ Scope {
                     }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "leaving already?"
+                        text: "tussi jaa rahe ho? 🥺 tussi na jao! 😭💔"
                         color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 34; font.weight: Font.DemiBold
                     }
                     GridLayout {
