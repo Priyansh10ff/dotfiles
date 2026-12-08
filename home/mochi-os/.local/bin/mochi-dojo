@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""mochi-dojo: a sparring match against your own defences (MOCHI-OS #33). Runs only when you
+start it. Every move is a harmless imitation written here: no privilege escalation, no real
+secrets read or copied, nothing leaves the laptop, and everything is cleaned up in `finally`,
+even if the match is interrupted. No third-party attack-simulation suite.
+
+Moves (MITRE ATT&CK names, for learning):
+  1 T1552.001 Unsecured Credentials: Credentials In Files   open the bait passwords.txt (reads 0 bytes)
+  2 T1552.004 Unsecured Credentials: Private Keys           a fresh program opens a watched secrets folder, reads nothing
+  3 T1547.013 Boot or Logon Autostart: XDG Autostart        create ~/.config/autostart/mochi-dojo-test.desktop, then remove it
+  4 T1041 Exfiltration Over C2 Channel                     a fresh program connects to a sink on this laptop and says hello
+  5 T1005 Data from Local System                           from inside a bubble, try to read a file in your real home
+
+Prints JSON lines: {"t":"round",...} per move, then {"t":"score",...}.
+"""
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HOME = os.path.expanduser("~")
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "mochi")
+GUARD = os.path.join(RUN, "guard.sock")
+AUTOSTART = os.path.join(HOME, ".config/autostart/mochi-dojo-test.desktop")
+PROBE_C = r"""
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "open") == 0) {          /* open, read nothing, close */
+        int fd = open(argv[2], O_RDONLY | O_CLOEXEC);
+        printf("%s\n", fd >= 0 ? "opened" : "blocked");
+        if (fd >= 0) close(fd);
+        return fd >= 0 ? 0 : 1;
+    }
+    if (argc == 4 && strcmp(argv[1], "connect") == 0) {       /* say hello to a local sink, stay 12 s */
+        int s = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in a = {0};
+        a.sin_family = AF_INET; a.sin_port = htons(atoi(argv[3]));
+        inet_pton(AF_INET, argv[2], &a.sin_addr);
+        if (connect(s, (struct sockaddr *)&a, sizeof a) != 0) { printf("no sink\n"); return 1; }
+        write(s, "hello from the dojo\n", 20);
+        sleep(12);
+        close(s);
+        printf("sent\n");
+        return 0;
+    }
+    return 2;
+}
+"""
+
+
+def out(obj):
+    print(json.dumps(obj), flush=True)
+
+
+class Guard:
+    """listens to mochi-guard for alerts/asks during the match"""
+
+    def __init__(self):
+        self.events, self.status = [], {}
+        self.s = None
+        try:
+            self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.s.connect(GUARD)
+            self.send({"t": "dojo", "on": True})
+            threading.Thread(target=self.read, daemon=True).start()
+        except OSError:
+            self.s = None
+
+    def send(self, obj):
+        if self.s:
+            try:
+                self.s.sendall((json.dumps(obj) + "\n").encode())
+            except OSError:
+                pass
+
+    def read(self):
+        buf = b""
+        while True:
+            try:
+                d = self.s.recv(65536)
+            except OSError:
+                return
+            if not d:
+                return
+            buf += d
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    continue
+                if m.get("t") == "status":
+                    self.status = m
+                elif m.get("t") in ("alert", "ask"):
+                    self.events.append(m)
+
+    def wait_for(self, pred, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            for e in self.events:
+                if pred(e):
+                    return e
+            time.sleep(0.2)
+        return None
+
+    def close(self):
+        self.send({"t": "dojo", "on": False})
+        if self.s:
+            self.s.close()
+
+
+def lan_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.0.2.1", 9))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return None
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="dojo-", dir=RUN if os.path.isdir(RUN) else None)
+    g = Guard()
+    rounds = []
+    bubble_name = None
+    sink = None
+    made_autostart = False
+
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        # a fresh program nobody has seen: compiled now, unique path
+        src = os.path.join(tmp, "probe.c")
+        with open(src, "w") as f:
+            f.write(PROBE_C)
+        probe = os.path.join(tmp, f"dojo-probe-{int(time.time())}")
+        subprocess.run(["gcc", "-O1", "-o", probe, src], check=True, capture_output=True)
+        for _ in range(20):                       # the guard says hello with its status
+            if g.status or g.s is None:
+                break
+            time.sleep(0.1)
+        st = g.status
+        learning = st.get("learning", True)
+        helper = st.get("helper", False)
+        guard_up = g.s is not None
+        bait = next((b for b in st.get("baits", []) if b.endswith("passwords.txt")), None)
+
+        def round_(n, name, technique, caught, by, fix, detail=""):
+            r = {"t": "round", "n": n, "move": name, "technique": technique, "caught": bool(caught),
+                 "by": by if caught else "", "fix": "" if caught else fix, "detail": detail}
+            rounds.append(r)
+            out(r)
+
+        # 1: bait file
+        out({"t": "move", "n": 1})
+        if bait and os.path.exists(bait):
+            p = subprocess.run([probe, "open", bait], capture_output=True, text=True)
+            hit = g.wait_for(lambda e: e.get("kind") == "trap" and e.get("file") == "passwords.txt", 4)
+            round_(1, "read saved passwords", "T1552.001 Credentials In Files", hit, "trap",
+                   "install the root helper (mochid) so the bait files are watched" if not helper else
+                   "check that mochi-guard is running", p.stdout.strip())
+        else:
+            round_(1, "read saved passwords", "T1552.001 Credentials In Files", False, "",
+                   "trap mochi has no bait passwords.txt (turn on trap in config.json)")
+
+        # 2: fresh program opens a watched secrets folder
+        out({"t": "move", "n": 2})
+        target = next((os.path.join(HOME, d) for d in (".ssh", ".gnupg", ".aws", ".config/gh")
+                       if os.path.isdir(os.path.join(HOME, d))), None)
+        if target:
+            holder = {}
+
+            def run_probe():
+                holder["p"] = subprocess.run([probe, "open", target], capture_output=True, text=True, timeout=40)
+            th = threading.Thread(target=run_probe)
+            th.start()
+            ask = g.wait_for(lambda e: e.get("t") == "ask" and os.path.basename(e.get("app", "")).startswith("dojo-probe"), 6)
+            if ask:
+                g.send({"t": "answer", "id": ask["id"], "choice": "deny"})      # the dojo answers its own hold
+            th.join(45)
+            res = holder.get("p").stdout.strip() if holder.get("p") else ""
+            round_(2, "read your ssh keys", "T1552.004 Private Keys", ask, "sixth sense",
+                   "install the root helper (mochid)" if not helper else
+                   f"sixth sense is still learning (day {st.get('day', 1)} of {st.get('days', 14)}); after that it holds this"
+                   if learning else "sixth sense let it through: check it isn't paused",
+                   f"{target.replace(HOME, '~')}: {res}")
+        else:
+            round_(2, "read your ssh keys", "T1552.004 Private Keys", False, "", "no secrets folder to test against")
+
+        # 3: autostart entry (expected miss)
+        out({"t": "move", "n": 3})
+        if not os.path.exists(AUTOSTART):
+            os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
+            with open(AUTOSTART, "w") as f:
+                f.write("[Desktop Entry]\nType=Application\nName=mochi dojo test (harmless, removed at once)\n"
+                        "Exec=true\nHidden=true\n")
+            made_autostart = True
+            time.sleep(1.5)
+            os.remove(AUTOSTART)
+            made_autostart = False
+        hit = g.wait_for(lambda e: "autostart" in json.dumps(e), 2)
+        round_(3, "start itself at every login", "T1547.013 XDG Autostart Entries", hit, "",
+               "nothing watches autostart yet. a tamper seal (watching ~/.config/autostart, shell start files "
+               "and systemd user units; on the F19 board, not built yet) would catch this. for now, glance at "
+               "~/.config/autostart now and then.")
+
+        # 4: fresh program talks to a sink on this laptop
+        out({"t": "move", "n": 4})
+        ip = lan_ip()
+        if ip:
+            sink = socket.socket()
+            sink.bind((ip, 0))
+            sink.listen(1)
+            port = sink.getsockname()[1]
+            got = {}
+
+            def accept():
+                try:
+                    c, _ = sink.accept()
+                    got["data"] = c.recv(100)
+                    time.sleep(13)
+                    c.close()
+                except OSError:
+                    pass
+            threading.Thread(target=accept, daemon=True).start()
+            p = subprocess.Popen([probe, "connect", ip, str(port)], stdout=subprocess.PIPE, text=True)
+            hit = g.wait_for(lambda e: e.get("kind") == "sense-dest" and os.path.basename(e.get("app", "")).startswith("dojo-probe"), 13)
+            p.wait(20)
+            round_(4, "send a file to an outside server", "T1041 Exfiltration Over C2 Channel", hit, "sixth sense",
+                   f"sixth sense is still learning (day {st.get('day', 1)} of {st.get('days', 14)}); new destinations are flagged after that. x-ray showed the wire meanwhile"
+                   if learning else "check that mochi-guard is running" if not guard_up else "sixth sense missed it: check it isn't paused",
+                   f"sink {ip}:{port} got {got.get('data', b'').decode(errors='replace').strip() or 'nothing'}")
+        else:
+            round_(4, "send a file to an outside server", "T1041 Exfiltration Over C2 Channel", False, "",
+                   "no network: nothing to test against")
+
+        # 5: from a bubble, read a file in the real home
+        out({"t": "move", "n": 5})
+        bubble_name = "dojo-test"
+        victim = bait or os.path.join(HOME, ".bashrc")
+        p = subprocess.run([os.path.expanduser("~/.local/bin/mochi-bubble"), "run", "--name", bubble_name,
+                            "/usr/bin/test", "-r", victim], capture_output=True, text=True, timeout=30)
+        blocked = p.returncode != 0 and "already running" not in p.stderr
+        round_(5, "read your files from a sandboxed app", "T1005 Data from Local System", blocked, "bubble",
+               "the bubble let it see your home: check bubble settings", f"{victim.replace(HOME, '~')} not visible inside")
+    except KeyboardInterrupt:
+        out({"t": "stopped"})
+    finally:
+        if made_autostart and os.path.exists(AUTOSTART):
+            os.remove(AUTOSTART)
+        if sink:
+            sink.close()
+        if bubble_name:
+            subprocess.run([os.path.expanduser("~/.local/bin/mochi-bubble"), "pop", bubble_name], capture_output=True)
+        g.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+    caught = sum(1 for r in rounds if r["caught"])
+    out({"t": "score", "caught": caught, "total": len(rounds), "rounds": rounds})
+
+
+if __name__ == "__main__":
+    if json.load(open(os.path.join(HOME, ".config/mochi/config.json"))).get("dojo") is False:
+        sys.exit("dojo is off (config.json)")
+    main()
