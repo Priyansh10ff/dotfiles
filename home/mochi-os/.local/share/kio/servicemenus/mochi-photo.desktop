@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=image/jpeg;image/png;image/webp;image/tiff;
+Actions=mochiPhoto
+X-KDE-Priority=TopLevel
+
+[Desktop Action mochiPhoto]
+Name=What does this photo reveal? (Mochi)
+Icon=image-x-generic
+Exec=qs ipc -c ii call mochiDemos photo %f

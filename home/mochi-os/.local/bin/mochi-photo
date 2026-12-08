@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""mochi-photo: "the photo tells on you" demo (MOCHI-OS-4 #3, board G02).
+
+  mochi-photo read <file>    JSON: what the file's metadata gives away (gps, time, phone, lens, direction, editor)
+  mochi-photo clean <file>   writes "<name> (clean).<ext>" next to it with every bit of metadata removed;
+                             prints {"path": ...}. The original is never modified.
+
+Works only on the file it is given. Nothing is sent anywhere and nothing is stored.
+Reads EXIF with Pillow (piexif for lossless JPEG stripping), both in the Mochi venv.
+"""
+import json
+import os
+import sys
+
+VENV = os.path.expanduser("~/.local/share/mochi/venv")
+if os.path.realpath(sys.prefix) != os.path.realpath(VENV) and os.path.exists(os.path.join(VENV, "bin/python")):
+    os.execv(os.path.join(VENV, "bin/python"), [os.path.join(VENV, "bin/python")] + sys.argv)
+
+from PIL import Image, ExifTags  # noqa: E402
+
+GPS_IFD = 0x8825
+EXIF_IFD = 0x8769
+
+
+def out(d, code=0):
+    print(json.dumps(d))
+    sys.exit(code)
+
+
+def ratio(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError, ZeroDivisionError):
+        try:
+            return v[0] / v[1]
+        except (TypeError, IndexError, ZeroDivisionError):
+            return None
+
+
+def dms(v, ref):
+    try:
+        d, m, s = (ratio(x) for x in v)
+        val = d + m / 60 + s / 3600
+    except (TypeError, ValueError):
+        return None
+    return -val if ref in ("S", "W") else val
+
+
+def compass(deg):
+    names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+    return names[int((deg % 360) / 45 + 0.5) % 8]
+
+
+def read(path):
+    try:
+        im = Image.open(path)
+    except Exception:
+        out({"ok": False, "why": "not a picture mochi can read"}, 1)
+    ex = im.getexif()
+    tags = {ExifTags.TAGS.get(k, str(k)): v for k, v in ex.items()}
+    try:
+        tags.update({ExifTags.TAGS.get(k, str(k)): v for k, v in ex.get_ifd(EXIF_IFD).items()})
+    except Exception:
+        pass
+    gps = {}
+    try:
+        gps = {ExifTags.GPSTAGS.get(k, str(k)): v for k, v in ex.get_ifd(GPS_IFD).items()}
+    except Exception:
+        pass
+    res = {"ok": True, "file": os.path.basename(path), "size": [im.width, im.height], "format": im.format or "",
+           "lat": None, "lon": None, "alt": None, "when": "", "phone": "", "lens": "", "facing": "",
+           "edited": "", "found": 0}
+    lat = dms(gps.get("GPSLatitude"), gps.get("GPSLatitudeRef")) if gps.get("GPSLatitude") else None
+    lon = dms(gps.get("GPSLongitude"), gps.get("GPSLongitudeRef")) if gps.get("GPSLongitude") else None
+    if lat is not None and lon is not None and not (lat == 0 and lon == 0):
+        res["lat"], res["lon"] = round(lat, 5), round(lon, 5)
+    if gps.get("GPSAltitude") is not None:
+        a = ratio(gps["GPSAltitude"])
+        res["alt"] = round(a) if a is not None else None
+    if gps.get("GPSImgDirection") is not None:
+        d = ratio(gps["GPSImgDirection"])
+        if d is not None:
+            res["facing"] = f"{round(d)}° ({compass(d)})"
+    res["when"] = str(tags.get("DateTimeOriginal") or tags.get("DateTime") or "").strip()
+    make, model = str(tags.get("Make") or "").strip(), str(tags.get("Model") or "").strip()
+    res["phone"] = model if make and model.lower().startswith(make.lower()) else " ".join(x for x in (make, model) if x)
+    lens = str(tags.get("LensModel") or "").strip()
+    f = ratio(tags.get("FNumber"))
+    res["lens"] = " · ".join(x for x in (lens, f"f{f:.1f}" if f else "") if x)
+    res["edited"] = str(tags.get("Software") or "").strip()
+    res["found"] = sum(1 for k in ("lat", "when", "phone", "lens", "facing", "edited") if res[k])
+    res["tags"] = len(tags) + len(gps)
+    out(res)
+
+
+def clean(path):
+    if not os.path.isfile(path):
+        out({"ok": False, "why": "file not found"}, 1)
+    folder, name = os.path.split(path)
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, "jpg"
+    for i in range(1, 1000):
+        cand = os.path.join(folder, f"{stem} (clean{'' if i == 1 else ' ' + str(i)}).{ext}")
+        if not os.path.lexists(cand):
+            break
+    try:
+        if ext.lower() in ("jpg", "jpeg"):
+            import piexif   # lossless: the image data is copied, only the metadata segments go
+            with open(path, "rb") as f:
+                data = f.read()
+            piexif.remove(data, cand)
+            # piexif keeps XMP/comments: re-check and fall back to a full re-save if anything is left
+            with Image.open(cand) as im:
+                left = len(im.getexif()) or bool(im.info.get("xmp")) or bool(im.info.get("comment"))
+            if left:
+                os.remove(cand)
+                raise ValueError("metadata left")
+        else:
+            raise ValueError("not jpeg")
+    except Exception:
+        with Image.open(path) as im:
+            px = im.copy()
+            px.info = {}
+            fmt = im.format or "PNG"
+            kw = {"quality": 95} if fmt == "JPEG" else {}
+            px.save(cand, fmt, **kw)
+    with Image.open(cand) as im:
+        if len(im.getexif()):
+            os.remove(cand)
+            out({"ok": False, "why": "could not strip this file"}, 1)
+    out({"ok": True, "path": cand})
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] not in ("read", "clean"):
+        print(__doc__.strip(), file=sys.stderr)
+        sys.exit(2)
+    (read if sys.argv[1] == "read" else clean)(os.path.abspath(sys.argv[2]))
