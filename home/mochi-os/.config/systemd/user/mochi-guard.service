@@ -1,0 +1,13 @@
+[Unit]
+Description=Mochi guard: trap mochi, fake door, sixth sense (MOCHI-OS #27 #32)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/mochi-guard
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

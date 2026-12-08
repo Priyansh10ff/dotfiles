@@ -1,0 +1,4 @@
+#!/bin/sh
+# Dolphin "Send to a friend": hand the files to the shell's portal picker (MOCHI-OS #13 fallback)
+[ "$#" -gt 0 ] || exit 0
+exec qs ipc -c ii call mochiLink sendPick "$(printf '%s\n' "$@")"

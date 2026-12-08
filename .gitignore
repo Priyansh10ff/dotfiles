@@ -7,3 +7,13 @@ secrets/
 
 # Mochi local backups of replaced user files (never commit)
 home/mochi/.local/share/mochi/backup/
+home/mochi/.local/share/mochi/geo/
+home/mochi/.local/share/mochi/bubbles/
+home/mochi/.local/share/mochi/lab/
+home/mochi/.local/share/mochi/room/
+home/mochi/.config/mochi/trap.json
+home/mochi/.config/mochi/radar.json
+home/mochi/.local/share/mochi/venv/
+home/mochi/.local/share/mochi/link/
+home/mochi/.local/share/mochi/link-test/
+home/mochi/.local/share/mochi/jobs/

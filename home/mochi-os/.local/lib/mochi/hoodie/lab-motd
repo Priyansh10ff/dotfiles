@@ -1,0 +1,7 @@
+
+  mochi hoodie lab · for your own systems, practice labs and CTFs
+  your real files are not here. ~/share is ~/lab-share on your laptop.
+  route tor: there is no direct way out. tools reach the internet with  px <command>
+  (proxychains through tor), e.g.  px curl https://check.torproject.org/api/ip
+  add tools with  pacman -S <name>  (they live in this lab until you destroy it)
+

@@ -51,18 +51,62 @@ Singleton {
         }
     }
 
-    // fill / blush colours, mochi seed, variant k (0..2), face kind
-    function svg(fill, blush, seed, k, kind) {
+    // Species: the same 300x240 frame and feet line (y 211), so every activity works for all.
+    // Each body is a list of parts drawn in order: [path, fill?] (fill "" = no fill, null = the pet's fill).
+    readonly property string clawdOrange: "#d97757"
+    function parts(species) {
+        switch (species) {
+        case "cat": return [
+            ["M72 100 L84 30 L134 62 Z", null], ["M228 100 L216 30 L166 62 Z", null],
+            ["M86 82 L92 48 L118 64 Z", "#ffb3a7"], ["M214 82 L208 48 L182 64 Z", "#ffb3a7"],
+            [body, null],
+            ["M40 150 h -28 M42 164 h -26 M260 150 h 28 M258 164 h 26", ""]];
+        case "bunny": return [
+            ["M92 70 C 70 30 80 2 104 4 C 128 6 130 40 122 72 Z", null], ["M208 70 C 230 30 220 2 196 4 C 172 6 170 40 178 72 Z", null],
+            ["M100 62 C 88 34 94 16 104 16 C 116 18 116 42 112 64 Z", "#ffb3a7"], ["M200 62 C 212 34 206 16 196 16 C 184 18 184 42 188 64 Z", "#ffb3a7"],
+            [body, null]];
+        case "chick": return [
+            ["M150 42 q -10 -26 6 -34 M152 42 q 14 -20 30 -14", ""],
+            [body, null],
+            ["M40 170 q 10 -40 46 -28 q -18 20 -46 28 Z", null], ["M260 170 q -10 -40 -46 -28 q 18 20 46 28 Z", null],
+            ["M138 140 l 12 14 l 12 -14 Z", "#f4a259"]];
+        case "frog": return [
+            ["M64 64 C 64 47 79 34 98 34 C 117 34 132 47 132 64 C 132 81 117 94 98 94 C 79 94 64 81 64 64 Z", null], ["M168 64 C 168 47 183 34 202 34 C 221 34 236 47 236 64 C 236 81 221 94 202 94 C 183 94 168 81 168 64 Z", null],
+            ["M20 206 C 14 128 70 80 150 80 C 230 80 286 128 280 206 C 240 220 60 220 20 206 Z", null],
+            ["M87 58 C 87 52 92 48 98 48 C 104 48 109 52 109 58 C 109 64 104 68 98 68 C 92 68 87 64 87 58 Z", "#fffaf5"], ["M191 58 C 191 52 196 48 202 48 C 208 48 213 52 213 58 C 213 64 208 68 202 68 C 196 68 191 64 191 58 Z", "#fffaf5"]];
+        case "ghost": return [
+            ["M62 211 L62 112 C 62 46 238 46 238 112 L238 211 L208 194 L180 211 L150 194 L120 211 L92 194 Z", null]];
+        case "clawd": return [
+            ["M74 172 h 18 v 39 h -18 Z M114 172 h 18 v 39 h -18 Z M168 172 h 18 v 39 h -18 Z M208 172 h 18 v 39 h -18 Z", null],
+            ["M48 112 h 26 v 34 h -26 Z", null], ["M226 112 h 26 v 34 h -26 Z", null],
+            ["M70 66 h 160 v 112 h -160 Z", null]];
+        default: return [[body, null]];
+        }
+    }
+
+    // fill / blush colours, seed, variant k (0..2), face kind, species
+    function svg(fill, blush, seed, k, kind, species) {
         const r = rng(seed * 977 + k * 131 + 7);
-        const main = wobble(body, r, 3.2);
-        const pencil = wobble(body, r, 4.5);
+        let out = "";
+        for (const [d, f] of parts(species ?? "mochi")) {
+            const main = wobble(d, r, 3.0);
+            const fillC = f === null ? fill : (f === "" ? "none" : f);
+            out += `<path d="${main}" fill="${fillC}" stroke="${ink}" stroke-width="${f === "" ? 5 : (6.4 + r() * 1).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+            if (f === null) out += `<path d="${wobble(d, r, 4.5)}" fill="none" stroke="${ink}" stroke-width="2.4" stroke-opacity="0.45" stroke-linecap="round"/>`;
+        }
         const fx = ((r() - 0.5) * 1.6).toFixed(1), fy = ((r() - 0.5) * 1.6).toFixed(1);
-        return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="240" viewBox="0 0 300 240">`
-            + `<path d="${main}" fill="${fill}" stroke="${ink}" stroke-width="${(6.6 + r() * 1).toFixed(1)}" stroke-linejoin="round"/>`
-            + `<path d="${pencil}" fill="none" stroke="${ink}" stroke-width="2.4" stroke-opacity="0.45" stroke-linecap="round"/>`
-            + `<g transform="translate(${fx} ${fy})">`
+        const dy = species === "clawd" ? -4 : species === "frog" ? 8 : 0;
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="240" viewBox="0 0 300 240"${species === "ghost" ? ' opacity="0.93"' : ""}>`
+            + out
+            + `<g transform="translate(${fx} ${(parseFloat(fy) + dy).toFixed(1)})">`
             + `<ellipse cx="88" cy="152" rx="15" ry="8" fill="${blush}"/><ellipse cx="212" cy="152" rx="15" ry="8" fill="${blush}"/>`
             + face(kind) + `</g></svg>`;
+    }
+    // a soft doodle cloud to stand on (300x80, flat-ish top at y 10)
+    function cloud(seed) {
+        const r = rng(seed * 31 + 3);
+        const d = wobble("M24 22 Q 40 6 84 10 Q 120 2 160 9 Q 206 2 248 11 Q 284 14 282 40 Q 292 70 254 70 L 46 70 Q 8 70 16 44 Q 6 30 24 22 Z", r, 2.5);
+        return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80" viewBox="0 0 300 80"><path d="${d}" fill="#fffaf5" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M70 56 q 20 8 40 0 M170 58 q 24 8 48 0" fill="none" stroke="${ink}" stroke-width="3" stroke-opacity="0.35" stroke-linecap="round"/></svg>`);
     }
     function uri(svg) { return "data:image/svg+xml;utf8," + encodeURIComponent(svg); }
 

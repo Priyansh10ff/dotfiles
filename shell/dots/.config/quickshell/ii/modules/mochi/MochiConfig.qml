@@ -30,6 +30,29 @@ Singleton {
     readonly property bool lockGuard: on("lockGuard")
     readonly property bool wakeUp: on("wakeUp")
 
+    // MOCHI-OS batch 1: "life": { enable, birthday ("MM-DD" or "YYYY-MM-DD", empty = unknown) },
+    // "sudoCrown", "xray"
+    readonly property var life: (raw.life && typeof raw.life === "object") ? raw.life : ({})
+    readonly property bool lifeEnable: life.enable !== false
+    readonly property string lifeBirthday: typeof life.birthday === "string" ? life.birthday : ""
+    readonly property bool sudoCrown: on("sudoCrown")
+    readonly property bool xray: on("xray")
+    // MOCHI-OS batch 2 (security set)
+    readonly property bool trap: on("trap")
+    readonly property bool sixthSense: on("sixthSense")
+    readonly property bool bubble: on("bubble")
+    readonly property bool glassPipe: on("glassPipe")
+    readonly property bool radar: on("radar")
+    readonly property bool hoodie: on("hoodie")
+    readonly property bool tastingRoom: on("tastingRoom")
+    readonly property bool dojo: on("dojo")
+    // MOCHI-OS batch 3 (link between laptops); the dashboard's "link off" is a runtime switch in mochi-linkd
+    readonly property bool link: on("link")
+    readonly property bool visits: link && on("visits")
+    readonly property bool portal: link && on("portal")
+    readonly property bool liveWindow: link && on("liveWindow")
+    readonly property bool borrowGpu: link && on("borrowGpu")
+
     // MOCHI-SAVER: "saver": { enable, startAfterSec, tint, count, clock, weatherExtras }
     readonly property var saver: (raw.saver && typeof raw.saver === "object") ? raw.saver : ({})
     readonly property bool saverEnable: saver.enable !== false

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>27 trap mochi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes bop{0%,100%{transform:scale(1,1)}50%{transform:scale(1.06,.9)}}
+@keyframes wob{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-7px)}80%{transform:translateX(7px)}}
+@keyframes tapA{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes bar{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{0%,60%{opacity:1}61%,100%{opacity:.15}}
+@keyframes rain{0%{transform:translateY(-30px)}100%{transform:translateY(340px)}}
+@keyframes drift{0%{transform:translateX(0)}50%{transform:translateX(24px)}100%{transform:translateX(0)}}
+@keyframes pop{0%{transform:scale(.6);opacity:0}45%{transform:scale(1.08);opacity:1}65%{transform:scale(.97)}80%,100%{transform:scale(1);opacity:1}}
+@keyframes squash{0%,30%{transform:scale(1,1);opacity:1}60%{transform:scale(1.12,.55);opacity:1}100%{transform:scale(.7,.1);opacity:0}}
+@keyframes slidein{0%{transform:translateX(120px);opacity:0}55%{transform:translateX(-10px);opacity:1}75%{transform:translateX(4px)}100%{transform:translateX(0);opacity:1}}
+@keyframes fly{0%{transform:translate(0,0) scale(1)}100%{transform:translate(150px,110px) scale(.35)}}
+@keyframes flash{0%,100%{opacity:0}10%{opacity:.9}}
+@keyframes float{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-34px);opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+
+@keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-16px)}}
+@keyframes pkt{0%{transform:translateX(0);opacity:0}10%,90%{opacity:1}100%{transform:translateX(var(--d,200px));opacity:0}}
+@keyframes pulse{0%{transform:scale(.7);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+@keyframes sweep{to{transform:rotate(360deg)}}
+@keyframes arcj{0%{transform:translate(0,0)}50%{transform:translate(var(--mx,90px),var(--my,-90px))}100%{transform:translate(var(--ex,180px),var(--ey,40px))}}
+@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.03,.96)}}
+@keyframes bumpL{0%,100%{transform:translateX(0) rotate(0)}42%{transform:translateX(40px) rotate(4deg)}50%{transform:translateX(26px) rotate(-8deg)}}
+@keyframes bumpR{0%,100%{transform:translateX(0) rotate(0)}42%{transform:translateX(-40px) rotate(-4deg)}50%{transform:translateX(-26px) rotate(8deg)}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 820px; position: relative; overflow: hidden; background-color: #f7e9de; background-image: radial-gradient(rgba(120,80,60,0.07) 1px, transparent 1.5px); background-size: 6px 6px; font-family: 'Fredoka', sans-serif; color: #4a3530">
+<h1 style="position: absolute; left: 60px; top: 40px; margin: 0; font-size: 44px; font-weight: 600"><span style="color: #e07a6a">27</span> · trap mochi</h1><div style="position: absolute; left: 60px; top: 100px; font-size: 17px; color: #8a6f66; max-width: 1300px">mochi sets bait and catches whatever takes it.</div><div style="position: absolute; left: 60px; top: 170px; width: 860px; height: 600px; border-radius: 28px; border: 3px solid #4a3530; box-shadow: 0 8px 0 #4a3530; background-color: #f7e9de; background-image: radial-gradient(rgba(120,80,60,0.07) 1px, transparent 1.5px); background-size: 6px 6px; overflow: hidden"><svg style="position: absolute; left: 0; top: 0" width="860" height="600" viewBox="0 0 860 600" aria-hidden="true"><path d="M150 250 L250 120 L350 250" fill="none" stroke="#4a3530" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M250 120 V60" fill="none" stroke="#4a3530" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path><path d="M250 60 C 400 20 520 60 560 130" fill="none" stroke="#4a3530" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 8"></path></svg><div style="position: absolute; left: 210px; top: 230px; "><div style="width: 96px; padding: 8px 6px; border-radius: 12px; border: 3px solid #4a3530; background: #ffe8a3; box-shadow: 0 4px 0 #4a3530; font-size: 11px; text-align: center; font-weight: 600; box-sizing: border-box">passwords.txt</div></div><div style="position: absolute; left: 520px; top: 110px; "><svg width="110" height="88" viewBox="0 0 300 240" role="img" aria-label="Mochi" style="overflow: visible"><g><path d="M30 200 C 20 110 80 40 150 40 C 220 40 280 110 270 200 C 230 215 70 215 30 200 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="7"></path><ellipse cx="88" cy="152" rx="15" ry="8" fill="#ffb3a7"></ellipse><ellipse cx="212" cy="152" rx="15" ry="8" fill="#ffb3a7"></ellipse><path d="M103 125 h 24 M173 125 h 24" stroke="#4a3530" stroke-width="7" stroke-linecap="round"></path><path d="M138 148 q 12 11 24 0" fill="none" stroke="#4a3530" stroke-width="7" stroke-linecap="round"></path></g></svg></div><div style="position: absolute; left: 150px; top: 290px; width: 220px; font-size: 13px; color: #8a6f66; font-weight: 400; text-align: center; line-height: 1.35">bait file under a propped box</div><div style="position: absolute; left: 60px; top: 370px; width: 360px; padding: 14px 16px; border-radius: 18px; border: 3px solid #e07a6a; background: #fffaf5; box-shadow: 0 5px 0 #e07a6a; box-sizing: border-box; font-size: 13px; line-height: 1.6"><b style="font-size: 15px">caught!</b><br><b>[program name]</b> opened passwords.txt<br>2:14 pm · started by [parent program]<div style="display: flex; gap: 6px; margin-top: 8px"><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #ffb3a7; color: #4a3530; font-size: 11px; font-weight: 600; white-space: nowrap">freeze it</span><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #cfe3f5; color: #4a3530; font-size: 11px; font-weight: 600; white-space: nowrap">see in x-ray</span></div></div><div style="position: absolute; left: 460px; top: 370px; width: 360px; padding: 14px 16px; border-radius: 18px; border: 3px solid #4a3530; background: #fffaf5; box-shadow: 0 5px 0 #4a3530; box-sizing: border-box; font-size: 13px; line-height: 1.6"><b style="font-size: 15px">fake door</b><br>a pretend open port (looks like remote login)<br>knocked from <b>192.168.1.37</b> · 2:20 pm<div style="margin-top: 8px"><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #ffe8a3; color: #4a3530; font-size: 11px; font-weight: 600; white-space: nowrap">show on radar</span></div></div><div style="position: absolute; left: 60px; top: 530px; width: 760px; font-size: 14px; color: #4a3530; font-weight: 600; text-align: left; line-height: 1.35">nothing real ever needs these files or this port, so anything that touches them is suspicious.</div></div><section style="position: absolute; left: 950px; top: 170px; width: 430px; height: 600px; border-radius: 28px; border: 3px solid #4a3530; box-shadow: 0 8px 0 #4a3530; background: #fffaf5; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px"><b style="font-size: 20px">how it works</b><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">1</span><span style="font-size: 15px; line-height: 1.45">mochi plants a few fake files (passwords.txt, wallet-backup) and one fake open port.</span></div><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">2</span><span style="font-size: 15px; line-height: 1.45">no real program has a reason to touch them.</span></div><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">3</span><span style="font-size: 15px; line-height: 1.45">the moment something does, the trap springs and mochi shows who: the program, or the address on the network.</span></div><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">4</span><span style="font-size: 15px; line-height: 1.45">from there you can freeze it, or look at it in x-ray or on the radar.</span></div><div style="margin-top: auto; padding: 12px 14px; border-radius: 16px; background: #f7e9de; font-size: 13.5px; line-height: 1.45"><b>needs:</b> a watcher on the bait files and a tiny fake service. all on your laptop.</div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

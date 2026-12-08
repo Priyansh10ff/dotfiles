@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""mochi-life: Mochi grows up (MOCHI-OS #1). Run by mochi-life.timer at login and every 30 min.
+
+Counts only:
+  - age: days since this system was installed (first line of /var/log/pacman.log,
+    else the oldest file time under /etc), stored once as the birthday
+  - commits: `git rev-list --count --all` summed over repos under ~/dotfiles and ~/Projects
+    (cached per repo, no network)
+  - all-nighter: minutes of active input between 2 and 5 am, written by the shell
+    (~/.local/state/mochi/night.json, {"YYYY-MM-DD": minutes})
+  - birthday: life.birthday in ~/.config/mochi/config.json (empty = unknown, never guessed)
+
+Writes ~/.local/state/mochi/life.json and appends one line per notable day to
+~/.local/state/mochi/memory.jsonl. Never records window titles, typed text or file names.
+New unlocks are announced to the shell with `qs ipc -c ii call mochiLife unlocked <item>`.
+"""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+STATE = os.path.join(HOME, ".local/state/mochi")
+LIFE = os.path.join(STATE, "life.json")
+MEMORY = os.path.join(STATE, "memory.jsonl")
+NIGHT = os.path.join(STATE, "night.json")
+COMMITS = os.path.join(STATE, "commits-cache.json")
+CONFIG = os.path.join(HOME, ".config/mochi/config.json")
+ROOTS = [os.path.join(HOME, "dotfiles"), os.path.join(HOME, "Projects")]
+
+ITEMS = {  # id: (memory line)
+    "beanie": "mochi earned a beanie (100 days together)",
+    "headphones": "mochi earned headphones (1000 commits)",
+    "sleepycap": "mochi earned a sleepy cap (first all-nighter)",
+    "gradcap": "mochi graduated (1 year together)",
+    "party": "happy birthday! party hat for today",
+}
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def install_date():
+    try:
+        with open("/var/log/pacman.log") as f:
+            m = re.match(r"\[(\d{4}-\d{2}-\d{2})", f.readline())
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    oldest = None
+    for base, dirs, files in os.walk("/etc"):
+        if base.count(os.sep) > 3:
+            dirs[:] = []
+            continue
+        for n in files:
+            try:
+                t = os.lstat(os.path.join(base, n)).st_mtime
+            except OSError:
+                continue
+            oldest = t if oldest is None else min(oldest, t)
+    return dt.date.fromtimestamp(oldest or dt.datetime.now().timestamp()).isoformat()
+
+
+def find_repos():
+    repos = []
+    for root in ROOTS:
+        if not os.path.isdir(root):
+            continue
+        for base, dirs, files in os.walk(root):
+            if ".git" in dirs or ".git" in files:
+                repos.append(base)
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv", "venv", "target", "build")
+                       and not d.startswith(".")]
+            if base.count(os.sep) - root.count(os.sep) >= 3:
+                dirs[:] = []
+    return repos
+
+
+def repo_key(path):
+    g = os.path.join(path, ".git")
+    parts = []
+    for p in (g, os.path.join(g, "packed-refs"), os.path.join(g, "logs", "HEAD"), os.path.join(g, "refs", "heads")):
+        try:
+            parts.append(str(os.stat(p).st_mtime_ns))
+        except OSError:
+            parts.append("-")
+    return ":".join(parts)
+
+
+def commit_total():
+    cache = load(COMMITS, {})
+    out, total = {}, 0
+    for r in find_repos():
+        key = repo_key(r)
+        hit = cache.get(r)
+        if hit and hit.get("key") == key:
+            n = hit["n"]
+        else:
+            try:
+                n = int(subprocess.run(["git", "-C", r, "rev-list", "--count", "--all"], capture_output=True,
+                                       text=True, timeout=30).stdout.strip() or 0)
+            except (subprocess.SubprocessError, ValueError):
+                n = hit["n"] if hit else 0
+        out[r] = {"key": key, "n": n}
+        total += n
+    save(COMMITS, out)
+    return total
+
+
+def is_birthday(today, conf):
+    b = ((conf.get("life") or {}).get("birthday") or "").strip()
+    m = re.fullmatch(r"(?:\d{4}-)?(\d{1,2})-(\d{1,2})", b)
+    return bool(m) and (int(m.group(1)), int(m.group(2))) == (today.month, today.day)
+
+
+def main():
+    os.makedirs(STATE, exist_ok=True)
+    conf = load(CONFIG, {})
+    if (conf.get("life") or {}).get("enable") is False:
+        return 0
+    life = load(LIFE, {})
+    today = dt.date.today()
+    if not life.get("birthday"):
+        life["birthday"] = install_date()
+    born = dt.date.fromisoformat(life["birthday"])
+    age = max(0, (today - born).days)
+    commits = commit_total()
+    nights = load(NIGHT, {})
+    allnighter = next((d for d, mins in sorted(nights.items()) if mins >= 90), None)
+
+    unlocked = life.get("unlocked", {})
+    events = []
+    want = {
+        "beanie": age >= 100,
+        "headphones": commits >= 1000,
+        "sleepycap": allnighter is not None,
+        "gradcap": age >= 365,
+    }
+    for item, ok in want.items():
+        if ok and item not in unlocked:
+            unlocked[item] = today.isoformat()
+            events.append((item, ITEMS[item]))
+    party = is_birthday(today, conf)
+    if party and unlocked.get("party") != today.isoformat():
+        unlocked["party"] = today.isoformat()
+        events.append(("party", ITEMS["party"]))
+    elif not party:
+        unlocked.pop("party", None)        # the party hat is only for the day itself
+
+    # growth steps (no item, a memory line)
+    grown = life.get("grown", [])
+    for step in (30, 100, 365):
+        if age >= step and step not in grown:
+            grown.append(step)
+            events.append((None, "mochi grew a little bigger"))
+    if not life.get("hatched"):
+        life["hatched"] = True
+        events.append((None, "mochi started counting the days"))
+
+    life.update({"age": age, "commits": commits, "allnighter": allnighter, "unlocked": unlocked,
+                 "grown": grown, "updated": dt.datetime.now().isoformat(timespec="seconds")})
+    save(LIFE, life)
+
+    if events:   # one line per notable day
+        with open(MEMORY, "a") as f:
+            f.write(json.dumps({"date": today.isoformat(), "day": age,
+                                "text": " · ".join(t for _, t in events)}) + "\n")
+        for item, _ in events:
+            if item:
+                subprocess.run(["qs", "ipc", "-c", "ii", "call", "mochiLife", "unlocked", item],
+                               capture_output=True, timeout=5)
+    print(f"age {age}, commits {commits}, unlocked {sorted(unlocked)}, new {[e[0] for e in events]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -343,6 +343,16 @@ Verified after the break (21:50):
 
 Commit message: `Add Mochi screensaver (doodle mochis playing on your real windows after idle, Super+Ctrl+M preview)`
 
+### Saver follow-ups (2026-12-07, after the commits)
+- startAfterSec 60 (Priyansh's choice). Live timeout changes didn't re-arm the IdleMonitor: now it is toggled off/on
+  when the start time changes. Verified: real idle start at 22:03:17 after 60s.
+- More pets: cat, bunny, chick, frog, ghost (floats anywhere), clawd (orange blocky Claude Code critter) besides the
+  mochis; 10-16 pets (auto). Doodle clouds at four heights become extra floors; drop-ins and jumps prefer clouds and
+  window tops over the ground. Harness renders: pets spread over the whole screen.
+- Previews ignore idle inhibitors (the Claude desktop app inhibits idle while it works); the idle start still respects them.
+- CPU with 15 pets: 5.1% of one core (real run, performance profile). Esc stopped it (real input).
+- Commit: `Add more Mochi screensaver pets (cats, bunnies, chicks, frogs, ghost, Claude critter) on clouds all over the screen; start after 1 minute`
+
 ### Charging fix (2026-12-07)
 Charging stalled at 73% (0 W in). Cause: the 80% udev rule from mochi-root.sh matched every BAT0
 "change" event and wrote 80 back whenever asusd set another value (journal: "changed to 80 externally").
@@ -350,13 +360,173 @@ Priyansh wants no limit: mochi-root.sh now removes the rule and writes 100; quic
 "charge limit" line at 100%. Needs (root): `sudo rm /etc/udev/rules.d/91-mochi-charge-limit.rules &&
 sudo udevadm control --reload && asusctl battery limit 100`. Commit: `Remove the Mochi 80% charge limit rule (it fought asusd and stalled charging)`
 
+## MOCHI-OS-1.md (batch 1: #1 grows up, #8 sudo crown, #23 X-ray)
+
+Helpers: new stow package `home/mochi-os` (stow with `--no-folding` so `~/.local/lib` stays a real dir).
+Units enabled (user): `mochi-crown.service` (graphical-session), `mochi-life.timer` (login + 30 min).
+Switches in `config.json`: `life` {`enable`, `birthday` ""}, `sudoCrown`, `xray` (all on).
+Idle CPU (qs, 20s, idle, desktop behind windows): before 0.0%, after 0.0%. mochi-crown ~0.6%, mochi-life and mochi-xray 0 at rest. NVIDIA: only Hyprland holds it, as before. Real Super+Alt+X hold (ydotool) opened it, release closed it and stopped the helper.
+
+### #1 Mochi grows up (done, verified)
+- `mochi-life` (python, oneshot): birthday from `pacman.log` line 1 (2026-11-06, fallback oldest `/etc` mtime), age, commits (`git rev-list --count --all` over repos under `~/dotfiles`, `~/Projects`, cached per repo by ref mtimes), all-nighter from `~/.local/state/mochi/night.json`. Unlocks into `life.json`, one memory line per notable day into `memory.jsonl`, announces with `qs ipc call mochiLife unlocked <item>`.
+- All-nighter minutes are counted by the shell (MochiLife: an IdleMonitor, 2 min timeout; +1 per active minute between 2 and 5 am, keyed by the evening's date, two weeks kept). Only numbers are stored.
+- MochiLife singleton (`modules/mochi/life/`): growth 1.0/1.05/1.1/1.15 as a bottom-anchored Scale on the mascot art (breathing keeps using `scale`); hats drawn in the mascot's 300x240 art space, on both the composed faces and the K10 mood art (offset for its higher body). Crown overrides the hat; on the birthday the party hat is worn unless another is chosen.
+- Mascot window got 70*s of headroom above the head (body position unchanged) so hats and growth fit.
+- Dashboard home: the calendar card has a **calendar | mochi** switch; "mochi" shows age, wardrobe (locked items greyed with a short "how", full text on hover) and the latest 20 memory lines.
+- Unlock moment: `notify-send` toast "mochi earned a …" + one hop (Translate on the art).
+- Verified: today age 31 → growth 1.05, 43 commits, first memory line written; hats rendered offscreen on both art styles at growth 1.15 (fit in the window); dashboard rendered offscreen; IPC `mochiLife status/wear/unlocked`.
+- Decision: the party hat needs `life.birthday` ("MM-DD" or "YYYY-MM-DD"); empty by default, never guessed.
+
+### #8 Sudo crown (done, verified without root)
+- `mochi-crown` (python user service, ~0.6% of one core): every second lists euid-0 processes, walks their parents to a Hyprland client pid (clients refreshed every 3 s, or at once for an unknown process). No window ancestor = system service, cached per (pid, start time). Tags windows `mochi-sudo` with `hl.dsp.window.tag` via the Hyprland socket and writes `$XDG_RUNTIME_DIR/mochi/crown.json`. Finds the newest Hyprland socket if its env is stale. Reads `sudoCrown` every 10 s.
+- `custom/rules.lua`: tagged windows get `border_color` gold (per window; global border untouched) and hyprbars `bar_color` gold (inside `pcall`).
+- QML MochiCrown: crown on the mascot (replaces the hat), "admin power is on" caption, crown badge on the taskbar tile. An open end-4 polkit prompt (`PolkitService.active`) also lights the crown.
+- Verified with the test hook `MOCHI_CROWN_TEST_COMM` (a renamed `sleep` run in a kitty on workspace 9 is treated as root): tag + gold border (`getprop active_border_color` = fff2c14e) during, tag and border back to normal while the window stays open, mascot hat = crown via IPC; closing the terminal mid-command clears in 1.1 s. At rest no system root process is picked up.
+- Not run: real `sudo sleep 20` and a `pkexec` prompt. Both need your password, and I never put password prompts on screen (faillock lesson). Try `sudo sleep 20` in kitty: crown + gold border, gone a second after it ends.
+
+### #23 X-ray (done, verified)
+- Key: **Super+Alt+X** (hold). Super+X is end-4's text editor. `qs ipc -c ii call mochiXray toggle|open|close|status` (`show`/`hide` are reserved by `qs ipc`).
+- MochiXrayState: open on press, close on release; also closes on lock, switch off, and after 2 min as a safety net for a lost release. Runs `mochi-xray` only while open.
+- `mochi-xray`: `ConnectionSource` interface, v1 `SsSource` (`ss -tunpiH state established`, own processes); batch 2 replaces `make_source()`. Window pids from the Hyprland socket, process trees + RSS from `/proc`. Reverse DNS (3 s, retried twice on timeout, cached per run), shortened to the site (`lb-…iad.github.com` → github.com, `1e100.net` → google). Country from DB-IP Country Lite (`~/.local/share/mochi/geo/`, monthly, one try per day on failure, "?" otherwise; names from iso-codes). Activity = TCP byte counters changed since last poll.
+- Unexpected: no reverse name, port outside 80/443/53/22/123 and the app's own seen ports, or a destination new for that app. An app's first X-ray session learns quietly. Seen-list `~/.local/state/mochi/xray-seen.json` (app → names, ports); nothing else is written.
+- Overlay (`modules/mochi/xray/`): LazyLoader, per-monitor overlay layer `mochi-xray` (no anim), fully click-through (no chips need clicks), dough tint + dot texture, dashed outlines, label cards (app · memory, tree with ×counts), right-edge cards (mint / peach), dotted or dashed alert wires, two tiny mochis per active wire, bottom chip.
+- Verified: on screen with Chrome, Claude and kitty (names like github.com / google, countries plausible); helper gone after close; helper 0.7%, qs 0.3% while open. Geo DB `.gitignore`d (it lands in the stowed `home/mochi/.local/share/mochi`).
+- Limit: many CDN IPs (Google, GitHub Pages, Azure) have no reverse name, so they show as "[unknown server] ip" in peach as the brief's raw-IP rule says. Batch 2's kernel helper can see the names apps actually looked up.
+- Seen-list reset after my tests, so your first X-ray learns quietly.
+
+## MOCHI-OS-2.md (batch 2: #27 trap, #28 bubble, #35 glass pipe, #32 sixth sense, #25 radar, #26 hoodie, #31 tasting room, #33 dojo)
+
+Status 2026-12-08: **stage A and B done.** Priyansh ran `mochi-os-root.sh`; mochid is up (watching 14 paths, guard
+connected). One small mochid change after the run (bait opens named, see #27) needs the root script re-run once.
+
+Shared pieces: `mochid` (root helper, `system/mochid/`, installed only by the root script), `mochi-guard` (user service:
+trap + sixth sense brain, socket `$XDG_RUNTIME_DIR/mochi/guard.sock`), `mochinet.py` (connection source shared with x-ray),
+one panel `MochiOsPanel` with pages (radar, sense, trap, bubble, glass, taste, dojo) opened by `MochiOs.open(page, arg)` /
+`qs ipc -c ii call mochiOs open <page>`, the dashboard home tools row, and launcher search. Switches in `config.json`:
+`trap`, `sixthSense`, `bubble`, `glassPipe`, `radar`, `hoodie`, `tastingRoom`, `dojo` (all on). Units (user):
+`mochi-guard.service`, `mochi-radar-watch.timer`.
+
+### #27 Trap mochi (built; door verified, bait opens wait for mochid)
+- `mochi-guard` plants three baits once (never over an existing file), mode 600, fake content: `~/Documents/passwords.txt`,
+  `~/wallet-backup.dat`, `~/.aws/credentials.bak`. Config `~/.config/mochi/trap.json` (baits, allow-list of thumbnailers /
+  indexers / backup tools, door port). Fake door on the LAN address, port 2222: accept, note who knocked, close, send nothing.
+  Catch log `~/.local/state/mochi/trap.jsonl`.
+- Alerts top-right (freeze it / let it go / see in x-ray / show on radar / ok); the mascot's hair spikes while spooked.
+- Verified: baits created; a knock on the door → alert + log line, nothing sent back. Stage B: a bait open by my test
+  program → trap alert + `trap.jsonl` line; dojo round 1 caught.
+- Stage B fix: bait marks were async `FAN_OPEN`, so a short-lived opener was gone before mochid read `/proc` (alert said
+  "?"). Bait is now a permission event answered "allow" at once by mochid itself (never held), so the opener is named.
+  Takes effect after re-running `sudo bash ~/dotfiles/scripts/mochi-os-root.sh`.
+
+### #32 Sixth sense (built; destinations + child programs verified; file holds wait for mochid)
+- mochid: fanotify `FAN_OPEN_PERM` on secret places in your home only (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`,
+  keyrings, browser password/cookie files incl. flatpak profiles under `~/.var/app`, `.env` under `~/Projects` and
+  `~/dotfiles`). Socket `/run/mochid.sock` (root + your group, 0660, one client, SO_PEERCRED checked). 30 s → deny.
+  Never holds other users; with no client connected it allows at once; crash = watches gone. Never reads file contents.
+- Guard: learns for 14 days (nothing blocked), known-good defaults per place (ssh/git/gpg/gh/aws/keyring tools, shells
+  and editors for `.env`, each browser for its own profile; a flatpak's own `/app` program for its `~/.var/app` profile).
+  After that a new app is held and asked: allow once / always / kill it. No shell connected → allow + an alert (never a
+  silent hold). Also learns, then flags, new destinations (x-ray source) and new parent→child programs.
+  Page: per-app chips with × to forget, pause, learn again.
+- Hardened unit: NoNewPrivileges, ProtectSystem=strict, ProtectHome=read-only, PrivateNetwork, AF_UNIX only,
+  caps SYS_ADMIN + DAC_READ_SEARCH + SYS_PTRACE only, MemoryDenyWriteExecute (ctypes checked under MDWE).
+  `systemd-analyze verify` clean; config parse dry-run as user: 3 trap + 7 sense paths, all inside the home.
+- Stage B, against the installed mochid with a tiny C test program opening `~/.gnupg` (guard stopped, my client on the
+  socket): allow → opened in 0.1 s; deny → blocked in 0.1 s; no answer → blocked after 30.0 s + a timeout message; no
+  client at all → opened in 1.6 ms. (`~/.ssh` doesn't exist on this laptop.) The guard's ask card path is live from
+  day 15; during learning it allows, so the dojo's sense rounds miss until then.
+- Not tested: killing mochid (root); fanotify allows everything once its fd closes, so a crash drops the watches.
+
+### #28 Bubble + #35 Glass pipe (done, verified)
+- `mochi-bubble run [--name N] <app id | command>`: bwrap with new user/pid/ipc/uts/cgroup (and net unless the network hole
+  is on), read-only /usr /etc /opt, its own home at the real home path, Wayland + PipeWire + Pulse sockets, Intel
+  `/dev/dri` only (never NVIDIA), camera only with the hole, one folder hole (read-only or read-write). No D-Bus, no X11.
+  Windows tagged `mochi-bubble` (blue border) + a "bubble" chip; end card: pop / keep / holes, with a hint when it fails.
+- Entry points: right-click a launcher app row or pin, right-click a taskbar tile, the panel, `qs ipc call mochiBubble run`.
+- Glass: mitmdump on 127.0.0.1 with its own CA (trusted only inside that bubble: CA bundle + NSS db in the bubble home);
+  the bubble has no network, only a unix socket bridged to the proxy. Flow log per bubble; the glass page shows the
+  tube, fields sent (nosy ones highlighted) and "blocked (pinning)" for apps that refuse the certificate.
+- Verified: inside sees no real home, no gnupg, no network, only card1 + renderD128; glass: https through the proxy,
+  fields logged, direct connection fails, helpers gone after exit. The test bubble was popped from its end card.
+
+### #25 Wi-Fi radar (done, verified on a network that isn't yours)
+- `mochi-radar`: only scans a network you marked as yours (NM connection UUID or gateway MAC). Ping sweep (ICMP datagram
+  sockets, no root), `ip neigh`, maker from the OUI table ("private (randomised) address" for local MACs), mDNS only if
+  avahi runs, Bluetooth only if powered. Ports (nmap connect scan, top 100) only on your network and only for a device in
+  its subnet. Watch list + `mochi-radar-watch.timer` (every 10 min) alerts when a watched device appears.
+- Verified: UNIWORLD-22 is unmarked → "is this your network?", zero devices, no scan. I never mark networks.
+
+### #26 Hoodie mode (done, verified)
+- **Super+Shift+H**: first time a notice ("for your own systems, practice labs and CTFs"), then workspace `hoodie`, dark
+  tint, status chips (isolated box, route, vpn stub, mac real/random, kill switch, your files hidden, destroy lab), a hood
+  on the mascot, a kitty (`mochi-lab` class) in the lab, "destroy?" when the last lab window closes.
+- `mochi-hoodie`: rootless podman. Lab (arch + nmap, curl, whois, dig, nc, tcpdump, proxychains) on an internal network
+  `mochi-lab-int` (10.89.66.0/24) whose only way out is a tor sidecar at 10.89.66.2: no route = kill switch. Direct mode
+  is a separate choice with a confirm. Lab home `~/.local/share/mochi/lab/home` (gitignored), share `~/lab-share`.
+  MAC switch = NetworkManager cloned MAC random/preserve (reconnects Wi-Fi; not tried, so Wi-Fi never dropped).
+- Verified: `proxychains curl check.torproject.org` → `IsTor: true`; direct curl fails (no route); no real home inside.
+  Fixes on the way: podman rejects `uid=` on tmpfs (tor keeps its data in the container); proxychains needs a numeric
+  proxy (fixed subnet + pinned tor IP); build context must be the real dir (stow symlinks broke the tar). Test lab destroyed.
+
+### #31 Tasting room (done, verified with a harmless script)
+- `mochi-taste <file>`: Linux scripts and ELF only (other files: type, size, SHA-256 card). Debian 13 cloud image
+  (downloaded once, SHA512 checked), KVM, `-snapshot`, no network device at all, seed on a read-only FAT disk, q35 + std
+  VGA (without a VGA device it reboots right after GRUB). Inside, `recorder.py` waits for boot, adds a user, decoy
+  documents, fake DNS and an HTTP/TLS sink, inotify + the sample's own process tree (subreaper), runs the file ≤60 s,
+  writes JSON to a virtio port, powers off.
+- Verdict from written rules (persistence or scrambled documents → "looks dangerous"; network, hidden files, downloads,
+  long runs → "suspicious"). Reports `~/.local/share/mochi/room/reports/`. Start: drop a file on the desktop mascot
+  ("let me taste it"), Dolphin right-click "Taste this file", or `qs ipc call mochiTaste taste <path>`.
+- Verified: my test script (copies itself to a hidden file, writes an autostart entry, starts `sleep`, fetches a URL) →
+  "looks dangerous" with each step in order, ~45 s end to end.
+
+### #33 Dojo (done; stage A score 1/5 as expected)
+- `mochi-dojo` only runs when you press start. Five harmless moves, each with its ATT&CK id, all cleaned up in `finally`:
+  bait open (T1552.001), fresh compiled probe opens a secrets folder (T1552.004), autostart entry created + removed
+  (T1547.013, expected miss), probe talks to a sink on this laptop (T1041), bubble tries to read your real home (T1005).
+  The guard marks its alerts "[dojo]" and never learns the probe.
+- Stage A: 1/5 (bubble ✓; trap and sense wait for mochid, sense is still learning, autostart has no watcher). Nothing left behind.
+- Stage B: 2/5 (trap ✓, bubble ✓; sense rounds miss while learning, day 1 of 14; autostart has no watcher). Nothing left
+  behind (no autostart file, temp dir or bubble).
+
+### Limits (and why)
+- Mic and sound can't be separated for a bubble: PipeWire's socket carries both. The UI says "mic follows sound".
+- Taskbar: right-click a tile opens its bubble panel; the "drag a tile onto a wand" gesture wasn't built (right-click does the same).
+- Hoodie VPN route is a stub note (`~/.local/lib/mochi/hoodie/VPN.md`): it needs your own provider config.
+- Tasting room runs Linux files only; Windows files get the static card (no Windows VM).
+- Sixth sense holds file opens only; network and child programs are flagged after the fact (no root network filter).
+- Idle CPU (qs) in stage A: 0.07–4.1% across 30–60 s samples while you were using the laptop (mean ≈2.2%, before 1.0%). A clean idle reading comes in stage B. NVIDIA: only Hyprland holds it, as before.
+
 ## Finish (MOCHI-ALIVE)
 - Package lists refreshed (`pacman -Qqen` / `-Qqem`): kate, konsole, plasma-meta gone (cleanup); the KDE pieces end-4 still uses are now explicit. `plymouth` is installed only by `mochi-splash.sh`.
 - README: "Mochi alive" section + the splash commands.
 - Idle CPU (qs): before 5.08%; after: 0.20% behind windows, 4.80% with the desktop visible (cloudy scene + watching mascot), 0.34% on power-saver; helpers 0%. NVIDIA: only Hyprland holds it (RTD3 not supported, as before).
 - Still for you: drag a screenshot card out of the stack (A08); run the root scripts and reboot to see the boot menu, splash and login.
 
+## MOCHI-OS-3.md (batch 3: the link)
+Status 2026-12-08: built; tested on one laptop against a loopback "test friend". Needs a friend's laptop for the real test.
+
+- Link (`mochi-linkd`, user service): Ed25519 identity, 6-digit SPAKE2 pairing (python-spake2; a wrong code closes that pairing window), then mutual TLS 1.3 with pinned keys. mDNS `_mochi._tcp` carries only a short key id and the port, no name; unpaired laptops show as "a mochi laptop nearby". Strangers' connections are dropped. Link off switch on the dashboard friends tab. `dial()` is the one place a relay would plug in later.
+- Permissions per friend: visits / files / windows / gpu = ask (default) / always / never; gpu defaults to never and the UI caps it at ask. With no shell to answer, "ask" means no; asks expire after 60 s.
+- #3 visits: ask card, visitor walks in next to the mascot ("hi! visiting from X"), wave / play together / nap side by side / send home; your mochi shows a dashed outline while away; doodle notes (strokes + 140 chars) land as sticky notes. 10 min max, one visit per friend.
+- #13 portal: drag files to a screen edge (or Dolphin "Send to a friend", or `mochi-send`), carry animation, progress ring. Received files go to ~/Downloads/Mochi: basename only, no dot-files, never overwritten ("name (2).ext"), mode 644 (never executable), sha256 checked, 2 GB cap. No previews.
+- #22 live window: `mochi-throw` / Super+Alt+T card / friends tab. waypipe 0.11 runs the app at your end and shows it only at your friend's, inside a bwrap bubble with a Wayland security context; tagged `mochi-live` (peach border) with a "live from X · cut" chip. Cut closes it on both sides.
+- #24 borrow GPU: `mochi run cmd` packs the folder (git-aware, 1 GB), the lender runs it in podman: no network, all caps dropped, no-new-privileges, read-only root, 8 GB / pid limits, 2 h timeout; output streams back, results land in ./out. Lender sees a "lending" card with stop, and the mascot's band shows.
+- Loopback results: pairing both ways, wrong code rejected, wrong key refused, stranger dropped, key.pem 600; files (sanitised names, 644, rename, checksum, no-answer = no); visits, notes (sanitised), away outline; live window shown, tagged, cut closed it and the app exited on the sender; a thrown grim could not screenshot (it can without the security context); CPU job ran with no network and CapEff 0, ./out came back, nothing left behind.
+- Not tested: the GPU job (test friend doesn't lend a GPU; needs a friend's NVIDIA laptop), a real drag onto the portal edge with the mouse, two laptops on Wi-Fi.
+- Idle CPU (qs): 0.07% with a window in front (baseline 1.0%); mochi-linkd 0.00%. NVIDIA: held by Hyprland and VS Code, not by Mochi.
+- Fixes on the way: visitor Variants keyed by friend so state updates don't drop it; batch 2 alert cards dismiss; mochid names the program that opened a bait (needs the root script re-run). Screensaver now starts after 3 min.
+
+### Limits (and why)
+- Same Wi-Fi only: no relay yet (design leaves `dial()` for it). Firewall opens 47800/tcp only to private ranges.
+- Live window doesn't move an already-open window: waypipe can't migrate one, so the app starts fresh and lives at your friend's until cut.
+- No drag-the-window-to-the-edge throw: Hyprland's Lua has no window-drag event; Super+Alt+T instead.
+- Hyprland borders can't be dashed: solid peach border plus the chip.
+- GPU jobs have no network, so the default image is CUDA + Python + numpy only.
+
 ## Next
+Run `sudo bash ~/dotfiles/scripts/mochi-os-root.sh` once in a real terminal: opens the link port (47800/tcp, local networks) and picks up the mochid bait-naming fix. Then pair with a friend who has the same setup (venv script, stow mochi-os, root script).
+
 `sudo bash ~/dotfiles/scripts/mochi-root.sh`, optionally `sudo bash ~/dotfiles/scripts/mochi-splash.sh`, then reboot.
 
 ## Decisions taken
@@ -378,6 +548,12 @@ sudo udevadm control --reload && asusctl battery limit 100`. Commit: `Remove the
 - Power menu has six tiles: the board's five plus "windows", since the brief asks for a boot-to-Windows button.
 
 ## Skipped for safety
+- OS-3: no root step run by me (firewall port is in the root script); no GPU job run; no test on another laptop or any network beyond loopback.
+- OS-2: no real malware anywhere; the tasting room and dojo were tested only with harmless scripts I wrote.
+- OS-2 #25: no scan of UNIWORLD-22 (not your network; never marked by me).
+- OS-2 #26: the random-MAC switch wasn't tried (it reconnects Wi-Fi); nothing was scanned from the lab.
+- OS-2: mochid installed by Priyansh (root); I tested it only through its socket with my own test program, and didn't kill it.
+- OS-1 #8: real `sudo` / `pkexec` tests (need your password on screen); verified with a no-root test hook instead.
 - V3 Task 1: nothing deleted or uninstalled by me; all of it is in `scripts/mochi-cleanup.sh` for you to run. `~/.config/Claude` (13G) left alone (not on the list).
 - V2 click test with the real mouse (status line / clock, second click): you were using the mouse, so synthetic clicks would have fought you. Checked the handlers in code, the IPC toggles and Esc instead.
 - Locking the real session to test the lock screen: a live class was on screen. Tested the same surface through the `mochiLockPreview` overlay instead.
@@ -421,3 +597,23 @@ sudo udevadm control --reload && asusctl battery limit 100`. Commit: `Remove the
 - A09: `Add Mochi lock screen guard (padlock, peeking paws, nope shake, happy unlock, dozes after 30s)`
 - SAVER (pending verification): `Add Mochi screensaver (doodle mochis playing on your real windows after idle, Super+Ctrl+M preview)`
 - A06: `Add Mochi wake-up sequence (sleeping rEFInd mochi, Plymouth splash script with undo, yawning SDDM greeting, desktop hello wave)`
+- OS-1 #1: `Add Mochi grows up (age from install date, growth, milestone hats, wardrobe and memory book on the dashboard)`
+- OS-1 #8: `Add Mochi sudo crown (root watcher tags admin windows gold, crown on mascot and taskbar)`
+- OS-1 #23: `Add Mochi X-ray (hold Super+Alt+X: window process trees, memory and network wires with country lookup)`
+- OS-2 #27: `Add Mochi trap (bait files, fake door on port 2222, alerts with freeze / x-ray / radar)`
+- OS-2 #32: `Add Mochi sixth sense (mochid fanotify helper, mochi-guard learning, hold-and-ask for secret files)`
+- OS-2 #28: `Add Mochi bubbles (bwrap sandbox per app with holes, blue border, end card, launcher and taskbar right-click)`
+- OS-2 #35: `Add Mochi glass pipe (per-bubble mitmproxy with its own CA, what-it-sent page)`
+- OS-2 #25: `Add Mochi wi-fi radar (own networks only: device map, makers, ports, watch list timer)`
+- OS-2 #26: `Add Mochi hoodie mode (Super+Shift+H lab workspace, podman lab behind a tor sidecar with kill switch)`
+- OS-2 #31: `Add Mochi tasting room (throwaway offline KVM room, plain-language replay and verdict)`
+- OS-2 #33: `Add Mochi dojo (five harmless ATT&CK-labelled moves against your own defences, scorecard)`
+- OS-2 root: `Add mochi-os-root.sh and undo for the mochid helper`
+- OS-2 fixes: `Fix Mochi guard alert cards not dismissing and name the program that opens a bait`
+- Saver: `Start the Mochi screensaver after 3 minutes idle`
+- OS-3 link: `Add mochi-linkd (SPAKE2 pairing, pinned TLS 1.3, mDNS, per-friend permissions, friends tab, link off switch, test friend)`
+- OS-3 #3: `Add Mochi visits (friend's mochi walks in, wave/play/nap, doodle notes, away outline)`
+- OS-3 #13: `Add Mochi portal (drag files to a screen edge, Dolphin action and mochi-send, safe received stack)`
+- OS-3 #22: `Add Mochi live window (throw an app over waypipe into a bubble at a friend's, cut the tether)`
+- OS-3 #24: `Add Mochi borrow a GPU (mochi run: sandboxed podman job on a friend's laptop, results in ./out)`
+- OS-3 root: `Add link firewall port to mochi-os-root.sh and undo, plus the Mochi venv script`

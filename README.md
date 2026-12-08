@@ -1,107 +1,233 @@
-# dotfiles
+<div align="center">
 
-My Arch Linux setup for an ASUS ROG laptop (Intel + NVIDIA hybrid, dual-boot with Windows).
-Hyprland with end-4's illogical-impulse shell, re-themed as **Mochi**: cute, minimal, soft dough colours, thick ink outlines, solid shadows.
+<img src="docs/mochi-logo.svg" alt="Mochi, the desktop pet" width="160">
 
-## Layout
+# Mochi
 
-| Path | What |
-|---|---|
-| `home/` | GNU Stow packages (`hypr-custom`, `mochi`, `mochi-icons`, `mochi-kvantum`) |
-| `shell/` | end-4 dots-hyprland as a git subtree; Mochi QML lives in `shell/dots/.config/quickshell/ii/modules/mochi/` |
-| `scripts/deploy-shell` | Syncs the Quickshell config from `shell/` to `~/.config/quickshell/ii` and restarts it |
-| `scripts/mochi-root.sh` | Every root step (SDDM + rEFInd themes, sudoers for boot-to-Windows; removes the old 80% charge limit rule), with a Timeshift snapshot first |
-| `scripts/mochi-root-undo.sh` | Reverses `mochi-root.sh` |
-| `scripts/mochi-cleanup.sh` | One-off disk cleanup: removes KDE Plasma (keeps what Hyprland/end-4 use), old caches, old setup folders and old Timeshift snapshots; snapshot + plan + one confirmation first |
-| `scripts/mochi-cleanup-undo.sh` | Reinstalls the packages `mochi-cleanup.sh` removed |
-| `system/` | rEFInd theme generators (`make_refind_theme.py` = void, `make_refind_mochi.py` = Mochi), SDDM Mochi theme, zram and reflector configs |
-| `hosts/rog-arch/` | rEFInd config and udev GPU rules for this laptop |
-| `packages/` | `pacman.txt` (repo packages), `aur.txt` (AUR packages); shorter after `mochi-cleanup.sh`, re-export with `pacman -Qqen` / `pacman -Qqem` |
-| `docs/mochi-kit/` | Mochi design boards |
-| `MOCHI.md` | Mochi design spec and build plan |
+**A soft, cute Arch Linux desktop with a pet that lives in it.**
+
+Hyprland + end-4's illogical-impulse shell, re-themed as Mochi: dough colours, thick ink outlines, solid shadows,
+and a little mochi that reacts to everything your laptop does.
+
+![Arch Linux](https://img.shields.io/badge/Arch_Linux-4a3530?style=flat-square&logo=archlinux&logoColor=fffaf5)
+![Hyprland](https://img.shields.io/badge/Hyprland-4a3530?style=flat-square&logo=hyprland&logoColor=fffaf5)
+![Quickshell](https://img.shields.io/badge/Quickshell-QML-ffb3a7?style=flat-square&labelColor=4a3530)
+![License](https://img.shields.io/badge/license-GPL--3.0-ffe7a3?style=flat-square&labelColor=4a3530)
+
+[Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) ·
+[Friends](#friends-the-link-between-laptops) · [Configuration](#configuration) · [Layout](#repository-layout)
+
+</div>
+
+---
 
 ## Screenshots
 
+<div align="center">
+
 | Desktop | Lock screen |
-|---|---|
-| ![desktop](docs/screenshots/desktop.png) | ![lock](docs/screenshots/lock.png) |
+|:---:|:---:|
+| <img src="docs/screenshots/desktop.png" alt="desktop" width="420"> | <img src="docs/screenshots/lock.png" alt="lock screen" width="420"> |
 | **Login (SDDM)** | **Boot (rEFInd)** |
-| ![login](docs/screenshots/login-sddm.png) | ![boot](docs/screenshots/boot-refind.png) |
+| <img src="docs/screenshots/login-sddm.png" alt="login" width="420"> | <img src="docs/screenshots/boot-refind.png" alt="boot menu" width="420"> |
 
-## Install
+</div>
 
-```bash
-sudo pacman -S --needed stow jq rsync
-cd ~/dotfiles/home && stow -t ~ hypr-custom mochi mochi-icons mochi-kvantum
-~/dotfiles/scripts/deploy-shell
-~/.local/bin/mochi-apply
-```
+## Features
 
-Packages: `sudo pacman -S --needed - < packages/pacman.txt` and `paru -S --needed - < packages/aur.txt`.
+### The desktop
 
-Root part (login screen, boot menu theme, boot-to-Windows button). It takes a Timeshift snapshot first and only adds files:
-
-```bash
-sudo bash ~/dotfiles/scripts/mochi-root.sh   # then reboot
-sudo bash ~/dotfiles/scripts/mochi-root-undo.sh   # to undo
-```
-
-Optional boot splash (Plymouth "mochi opens one eye"). It snapshots first, backs up `mkinitcpio.conf`, the linux preset and `refind.conf`, adds only the `plymouth` hook and `splash`, checks the rebuilt initramfs and restores everything by itself if anything fails. A "boot without splash (fallback initramfs)" sub-entry is added under Arch Linux in rEFInd (F2):
-
-```bash
-sudo bash ~/dotfiles/scripts/mochi-splash.sh        # after mochi-root.sh, then reboot
-sudo bash ~/dotfiles/scripts/mochi-splash-undo.sh   # to undo
-```
-
-Re-run `mochi-apply` after changing the wallpaper from end-4's picker.
-
-Optional disk cleanup (removes KDE Plasma apps, caches, old setup folders and old Timeshift snapshots; it shows the plan and asks once):
-
-```bash
-sudo bash ~/dotfiles/scripts/mochi-cleanup.sh   # then reboot
-sudo bash ~/dotfiles/scripts/mochi-cleanup-undo.sh   # reinstalls the removed packages
-```
-
-### What Mochi changes
-
-- **Dashboard** (hover the accent tab at the top centre, or Super+H): home, media (vinyl + visualizer), performance (cpu, intel/nvidia gpu, memory, battery, storage), weather
-- **Taskbar** (pill, auto-hides, Arch logo launcher), **quick settings** (click the status line), **notification centre** (click the clock), toasts, volume/brightness pop-up
-- **Launcher** with tabs: apps (Super), clipboard history with pins and image thumbnails (Super+V), emoji picker (Super+.); Tab switches tabs. Emoji names come from `scripts/make-mochi-emoji.py`
-- **Desktop**: clock, weather, a GitHub contributions card (heatmap, streak, hover for counts, click for the profile; cached in `~/.cache/mochi/github.json`), a day/night Mochi wallpaper that follows sunrise and sunset, a mascot whose mood follows the laptop (sleepy, locked in when the NVIDIA GPU is awake, happy while charging, hungry on low battery, oh on a notification, oops when a `paru`/`git`/`make`... command fails in fish)
-- **Power menu** (with a "windows" tile that reboots once into Windows), **Alt+Tab** switcher, **lock screen**
-- **SDDM** login and **rEFInd** boot themes, **VS Code** "Mochi" theme, GTK/Qt/kitty colours
-- **Mochi icons** (K12 folders, GTK + Qt) and a **Kvantum** Qt style (pill buttons, ink outlines); generators in `scripts/make-mochi-icons.py` and `scripts/make-mochi-kvantum.py`
-- Windows-style shortcuts stay: Alt+F4, Super+D, Ctrl+Alt+T, Alt+Tab
+- **Dashboard** (Super+H, or hover the tab at the top centre): home, media (vinyl + visualizer), performance (CPU, Intel/NVIDIA GPU, memory, battery, storage), weather, friends.
+- **Taskbar**: an auto-hiding pill with an Arch logo launcher. Click the status line for **quick settings** and the clock for the **notification centre**.
+- **Launcher** with tabs for apps, clipboard history (pins, image thumbnails) and emoji. Tab switches between them.
+- **Desktop widgets**: a clock, the weather, a GitHub contributions card, and a day/night wallpaper that follows sunrise and sunset.
+- **The mascot**: its mood follows the laptop. It gets sleepy when idle, "locked in" while the NVIDIA GPU is awake, happy while charging, hungry on low battery, and says "oops" when a command fails in fish.
+- **Power menu** (with a "reboot into Windows" tile), an **Alt+Tab** switcher and a **lock screen**.
+- **Matching themes** for SDDM, rEFInd, Plymouth, VS Code, GTK/Qt, kitty, the Mochi icons and a Kvantum style.
 
 ### Mochi alive
 
-Every piece can be switched off in `~/.config/mochi/config.json` (stowed from `home/mochi`; all on by default). Animations run only while visible and pause in fullscreen, while locked and on power-saver.
+- **Squishy windows** pop in, squish on close and bounce when moved.
+- **Workspace flavours** (peach, custard, matcha, blueberry) set the accent colour per workspace.
+- **Living mochi** watches the pointer, dances to music, naps when you're idle and hides in fullscreen.
+- **Bongo mochi** taps along while you type, with a words-per-minute chip.
+- **Dynamic island**: the top tab grows for music, charging, screen recording, downloads and volume.
+- **Live weather wallpaper**: sun, rain, drifting clouds, thunder and stars.
+- **Camera screenshots** (Super+Shift+S): a flash, a shutter, and a stack of shots you can copy, save, edit or drag out.
+- **Lock screen guard** covers its eyes while you type your password.
+- **Wake-up**: a sleeping mochi in rEFInd, one eye opening in the splash, a yawn at login and a wave on the desktop.
+- **Screensaver**: after 3 minutes idle, doodle pets (mochis, cats, bunnies, frogs, a ghost) play on top of your real windows. Any input scatters them.
 
-- **Squishy windows** (`squishyWindows`): windows pop in with a little overshoot, close with a squish, slide with a bounce
-- **Workspace flavours** (`flavours`): peach, custard, matcha, blueberry; the accent follows the workspace
-- **Living mochi** (`livingMochi`, `mochiWatchCursor`, `mochiDance`, `mochiDizzy`, `mochiNaps`, `mochiHideInFullscreen`): watches the pointer, dances to music, yawns and naps when idle, sinks in fullscreen
-- **Bongo mochi** (`bongo`): taps along while you type, with a wpm chip; the helper only counts key presses (needs the `input` group)
-- **Dynamic island** (`island`): the top tab grows for music, charging, screen recording (with a stop button), downloads and volume/brightness
-- **Live weather wallpaper** (`liveWallpaper`): sun, rain under an umbrella, drifting clouds, thunder, stars at night. Weather falls back to Open-Meteo when wttr.in is down (`~/.local/bin/mochi-weather`)
-- **Camera screenshot** (`cameraScreenshot`): Super+Shift+S gets a camera mochi, a flash and a shutter, and the shots wait in a stack (copy, save, edit, drag out)
-- **Lock screen guard** (`lockGuard`): mochi guards the lock screen, covers its eyes while you type and dozes off after 30s
-- **Wake-up** (`wakeUp`): sleeping mochi in rEFInd, opening one eye in the splash, yawning at the login, waving hello on the desktop
+### Mochi OS
 
-### Mochi screensaver
+Defensive and learning tools, all in one Mochi panel (dashboard home, the launcher, or `qs ipc -c ii call mochiOs open <page>`).
 
-After you've been idle for a while, a light cream tint covers the current workspace and a crowd of doodle mochis drops in to play **on top of your real windows**: window tops are floors, window sides are walls, the bottom of the screen is the ground. They wander, nap, jump, play fight, chase butterflies, "push" windows, swing on ropes, build towers, fly kites, peek in from the edges and slide down window sides; at night they stargaze and have pillow fights, in the rain they jump in puddles. Any key, click or mouse move makes them scatter, and that input never reaches the app underneath.
+| Feature | What it does |
+|---|---|
+| **Grows up** | Ages from your install date and earns hats from real milestones. Includes a wardrobe and a memory book. |
+| **Sudo crown** | A gold crown and gold window border while anything runs as root. |
+| **X-ray** (hold Super+Alt+X) | Shows each window's processes, memory and network connections, and flags the unexpected ones. |
+| **Trap** | Bait files and a fake door on port 2222. Anything that touches them raises an alert you can freeze. |
+| **Sixth sense** | Learns which programs read your secrets, then holds a newcomer until you answer. |
+| **Bubbles** | Runs an app sealed off (its own home, no network). You poke holes on purpose. |
+| **Glass pipe** | Shows what a bubbled app sends, decrypted only inside its bubble. |
+| **Wi-Fi radar** | Lists devices, but only on networks you mark as yours. |
+| **Hoodie mode** (Super+Shift+H) | A lab workspace whose only way out is Tor, with a kill switch. Meant for your own systems and CTFs. |
+| **Tasting room** | Runs a script in a throwaway offline VM and replays what it did in plain language. |
+| **Dojo** | Five harmless imitation attacks against your own defences, with a scorecard. |
 
-- **Preview:** Super+Ctrl+M (Super+Alt+M is end-4's mic mute), or `qs ipc -c ii call mochiSaver start` / `stop` / `status`. Esc always closes it.
-- **When:** after `saver.startAfterSec` (300) idle, but always before hypridle's first timeout. With the lock at 5 minutes it starts at 60% of that (3 minutes). Uses Quickshell's own idle monitor; hypridle is untouched.
-- **Never:** over a fullscreen window, with an idle inhibitor (video, call), while locked, during a screen recording or share, on power-saver. On battery it runs 1 minute, then the normal dim/lock/sleep flow continues. It closes on lock and screen-off.
-- **Settings** (`saver` in `~/.config/mochi/config.json`): `enable`, `startAfterSec`, `tint` (`"light"`, `"medium"`, `"strong"`, `"hide"` = windows fully hidden), `count` (`"auto"` = 8-12 by screen size, or a number), `clock` (corner clock pill), `weatherExtras` (night and rain scenes).
-- Costs nothing when not running (the layer is unloaded); about 3.5% of one core while it plays (30 fps cap, Intel GPU).
+### Friends
+
+Two laptops with this setup can pair over the **same Wi-Fi** and then:
+
+- **Visit**: your mochi walks onto their desktop to wave, play, nap or leave a doodle note.
+- **Portal**: drag files to a screen edge to send them.
+- **Live window**: throw an app so it shows on their screen.
+- **Borrow a GPU**: run a job on their NVIDIA card in a sandbox.
+
+See [Friends](#friends-the-link-between-laptops) below for setup and permissions.
+
+## Install
+
+> [!NOTE]
+> Built for one ASUS ROG laptop (Intel + NVIDIA hybrid, dual-boot with Windows). It should work elsewhere on Arch, but
+> the boot and GPU parts are tuned for this machine (`hosts/rog-arch/`).
+
+**1. Packages**
+
+```bash
+sudo pacman -S --needed - < packages/pacman.txt
+paru -S --needed - < packages/aur.txt
+sudo bash scripts/mochi-os-prep.sh        # extra packages for Mochi OS (only adds, never removes)
+```
+
+**2. Dotfiles and shell**
+
+```bash
+cd ~/dotfiles/home
+stow -t ~ hypr-custom mochi mochi-icons mochi-kvantum
+stow --no-folding -t ~ mochi-os
+systemctl --user daemon-reload
+systemctl --user enable --now mochi-crown.service mochi-life.timer mochi-guard.service mochi-radar-watch.timer
+~/dotfiles/scripts/deploy-shell
+~/.local/bin/mochi-apply                  # re-run after changing the wallpaper
+```
+
+**3. Root steps** (optional). Each script takes a Timeshift snapshot first and has an undo script:
+
+| Script | What it does | Undo |
+|---|---|---|
+| `scripts/mochi-root.sh` | SDDM and rEFInd themes, the boot-to-Windows tile | `mochi-root-undo.sh` |
+| `scripts/mochi-splash.sh` | Plymouth splash. It restores everything by itself if the initramfs check fails. | `mochi-splash-undo.sh` |
+| `scripts/mochi-os-root.sh` | The `mochid` helper (trap, sixth sense) and the link port (47800/tcp, local networks only) | `mochi-os-root-undo.sh` |
+| `scripts/mochi-cleanup.sh` | Removes KDE Plasma leftovers, old caches and old snapshots. It shows the plan and asks once. | `mochi-cleanup-undo.sh` |
+
+Run them as `sudo bash ~/dotfiles/scripts/<script>`, then reboot for the boot and login themes.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| <kbd>Super</kbd> | Launcher |
+| <kbd>Super</kbd> + <kbd>H</kbd> | Dashboard |
+| <kbd>Super</kbd> + <kbd>V</kbd> / <kbd>.</kbd> | Clipboard / emoji |
+| <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Camera screenshot |
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> (hold) | X-ray |
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Throw this window's app to a friend |
+| <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd> | Hoodie mode |
+| <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>M</kbd> | Screensaver preview |
+| <kbd>Alt</kbd> + <kbd>Tab</kbd>, <kbd>Alt</kbd> + <kbd>F4</kbd>, <kbd>Super</kbd> + <kbd>D</kbd>, <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Windows-style: switch, close, desktop, terminal |
+
+## Friends: the link between laptops
+
+> [!IMPORTANT]
+> **Local network only.** Laptops on the same Wi-Fi find each other directly. There's no internet relay, no account
+> and no server, and nothing leaves your network.
+
+**Setup** (on both laptops):
+
+```bash
+bash ~/dotfiles/scripts/mochi-os-venv.sh          # Python deps in ~/.local/share/mochi/venv
+systemctl --user enable --now mochi-linkd.service
+sudo bash ~/dotfiles/scripts/mochi-os-root.sh     # opens 47800/tcp to local networks
+```
+
+**Add a friend** (once): both open Super+H → **friends**. One presses **show my code**; the other presses **pair**
+next to "a mochi laptop nearby" and types the 6-digit code. The code works once, for 3 minutes. From a terminal:
+`mochi-link add` and `mochi-link join <nearby> <code>`.
+
+Pairing uses SPAKE2. After that, every connection is TLS 1.3 with both keys pinned, and strangers are dropped. The
+network advert carries a key hash and a port, never your name.
+
+**Permissions** are set per friend, for each of the four things below:
+
+| Permission | Default | What it allows |
+|---|---|---|
+| **visits** | ask | Their mochi walks onto your desktop. It's only a drawing and sees nothing of your screen or files. It leaves after 10 minutes at most. |
+| **files** | ask | Files land in `~/Downloads/Mochi/`: names are cleaned, nothing is overwritten or made executable, and each file is checksum-checked (2 GB limit). |
+| **windows** | ask | One app from their laptop, shown here inside a bubble. Either side can cut it. |
+| **gpu** | **never** | Their job runs on your NVIDIA card in podman: no network, no access to your home, 8 GB RAM, 2 hours. You can stop it. "Ask" is the highest setting. |
+
+*Ask* shows a card. If nobody answers, the answer is no. *Always* lets it through without asking, and *never*
+refuses it. The friends tab also has a switch that turns the whole link off.
+
+**Using it**
+
+| To | Do |
+|---|---|
+| Visit | Friends tab → **visit** |
+| Send files | Drag them to the left or right screen edge, use Dolphin → *Send to a friend*, or run `mochi-send <files> --to <friend>` |
+| Throw an app | `mochi-throw [--to <friend>] <app>`, the friends tab, or <kbd>Super</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> |
+| Borrow a GPU | `mochi run --on <friend> <command>` in a project folder. Results land in `./out/`. |
+
+**Testing on one laptop:** `systemctl --user start mochi-linkd-test` runs a pretend "test friend" on 127.0.0.1:47801.
+Talk to it with `mochi-link --test ...`.
+
+## Configuration
+
+Every feature can be switched off in `~/.config/mochi/config.json` (stowed from `home/mochi`). They're all on by
+default. Animations pause in fullscreen, while locked and on power-saver.
+
+<details>
+<summary>All switches</summary>
+
+| Group | Keys |
+|---|---|
+| Alive | `squishyWindows`, `flavours`, `livingMochi`, `mochiWatchCursor`, `mochiDance`, `mochiDizzy`, `mochiNaps`, `mochiHideInFullscreen`, `bongo`, `island`, `liveWallpaper`, `cameraScreenshot`, `lockGuard`, `wakeUp` |
+| Screensaver | `saver.enable`, `saver.startAfterSec` (180), `saver.tint` (`light` / `medium` / `strong` / `hide`), `saver.count` (`auto` or a number), `saver.clock`, `saver.weatherExtras` |
+| Mochi OS | `life` (`enable`, `birthday` as `"MM-DD"`), `sudoCrown`, `xray`, `trap`, `sixthSense`, `bubble`, `glassPipe`, `radar`, `hoodie`, `tastingRoom`, `dojo` |
+| Link | `link`, `visits`, `portal`, `liveWindow`, `borrowGpu` |
+
+State lives in `~/.local/state/mochi/`.
+
+</details>
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `home/` | GNU Stow packages: `hypr-custom`, `mochi`, `mochi-icons`, `mochi-kvantum`, `mochi-os` |
+| `shell/` | end-4 dots-hyprland as a git subtree. Mochi's QML is in `shell/dots/.config/quickshell/ii/modules/mochi/`. |
+| `scripts/` | `deploy-shell`, the root/undo scripts, the cleanup scripts, and generators for icons, Kvantum and emoji |
+| `system/` | rEFInd, SDDM and Plymouth themes, the `mochid` root helper, zram and reflector configs |
+| `hosts/rog-arch/` | rEFInd config and udev GPU rules for this laptop |
+| `packages/` | `pacman.txt` and `aur.txt` |
+| `docs/` | Design boards (`mochi-kit/`), screenshots and the logo |
+| `MOCHI*.md` | Design spec, build briefs and progress log |
 
 ## Credits
 
 - [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (GPL-3.0)
 - [Fredoka](https://github.com/hafontia/Fredoka-One) font (SIL OFL 1.1)
+- X-ray country lookup: [IP to Country Lite by DB-IP](https://db-ip.com) (CC BY 4.0), downloaded to
+  `~/.local/share/mochi/geo/` and refreshed monthly
 
-## License
+<div align="center">
 
-GPL-3.0
+---
+
+<img src="docs/mochi-logo.svg" alt="" width="48">
+
+Released under the [GPL-3.0](LICENSE).
+
+</div>

@@ -15,10 +15,29 @@
   "wakeUp": true,
   "saver": {
     "enable": true,
-    "startAfterSec": 300,
+    "startAfterSec": 180,
     "tint": "medium",
     "count": "auto",
     "clock": true,
     "weatherExtras": true
-  }
+  },
+  "life": {
+    "enable": true,
+    "birthday": ""
+  },
+  "sudoCrown": true,
+  "xray": true,
+  "trap": true,
+  "sixthSense": true,
+  "bubble": true,
+  "glassPipe": true,
+  "radar": true,
+  "hoodie": true,
+  "tastingRoom": true,
+  "dojo": true,
+  "link": true,
+  "visits": true,
+  "portal": true,
+  "liveWindow": true,
+  "borrowGpu": true
 }

@@ -1,0 +1,8 @@
+[Unit]
+Description=Mochi grows up: age, milestones and wardrobe unlocks (MOCHI-OS #1)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mochi-life
+Nice=10
+IOSchedulingClass=idle

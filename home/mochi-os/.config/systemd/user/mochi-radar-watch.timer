@@ -1,0 +1,9 @@
+[Unit]
+Description=Mochi radar watch sweep every 10 minutes
+
+[Timer]
+OnStartupSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/allfiles;
+Actions=mochiSend
+X-KDE-Priority=TopLevel
+
+[Desktop Action mochiSend]
+Name=Send to a friend (Mochi portal)
+Icon=document-send
+Exec=mochi-send-pick %F

@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""mochi-crown: the sudo crown watcher (MOCHI-OS #8). User service, no root.
+
+Once a second it looks for processes whose effective user is root and whose parent chain
+leads to a window of this Hyprland session (sudo, pkexec, su, doas and their children,
+or a root app's own window). System services have no such ancestor and are ignored.
+
+While any exist:
+  - those windows get the Hyprland tag "mochi-sudo" (custom/rules.lua gives tagged windows a
+    gold border and gold hyprbars title bar; the global border colour is untouched)
+  - $XDG_RUNTIME_DIR/mochi/crown.json lists them, for the mascot's crown and taskbar badges
+Everything is cleared within a second of the root process ending. It only reads /proc and
+Hyprland's socket; it never blocks, delays or touches the command itself.
+
+Test hook (no root needed): MOCHI_CROWN_TEST_COMM=name treats processes with that command
+name (owned by you) as admin, e.g. MOCHI_CROWN_TEST_COMM=mochi-crowntest.
+"""
+import json
+import os
+import socket
+import sys
+import time
+
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "mochi")
+OUT = os.path.join(RUN, "crown.json")
+TAG = "mochi-sudo"
+TEST_COMM = os.environ.get("MOCHI_CROWN_TEST_COMM", "")
+
+
+CONFIG = os.path.expanduser("~/.config/mochi/config.json")
+
+
+def hypr_sock():
+    xdg = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    p = os.path.join(xdg, "hypr", sig, ".socket.sock")
+    if sig and os.path.exists(p):
+        return p
+    # a service started before Hyprland exported its env: use the newest running instance
+    base = os.path.join(xdg, "hypr")
+    try:
+        dirs = [os.path.join(base, d) for d in os.listdir(base)]
+        socks = [os.path.join(d, ".socket.sock") for d in dirs if os.path.exists(os.path.join(d, ".socket.sock"))]
+        return max(socks, key=os.path.getmtime) if socks else p
+    except OSError:
+        return p
+
+
+def enabled():
+    try:
+        with open(CONFIG) as f:
+            return json.load(f).get("sudoCrown", True) is not False
+    except (OSError, ValueError):
+        return True
+
+
+def hypr(cmd):
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(1.0)
+        s.connect(hypr_sock())
+        s.sendall(cmd.encode())
+        chunks = []
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            chunks.append(b)
+        s.close()
+        return b"".join(chunks).decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def clients():
+    try:
+        return json.loads(hypr("j/clients") or "[]")
+    except ValueError:
+        return []
+
+
+def stat(pid):
+    """(ppid, starttime, comm) from /proc/pid/stat, or None."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            s = f.read()
+    except OSError:
+        return None
+    r = s.rfind(")")
+    comm = s[s.find("(") + 1:r]
+    rest = s[r + 2:].split()
+    return int(rest[1]), rest[19], comm
+
+
+class Watcher:
+    def __init__(self):
+        self.verdict = {}      # (pid, start) -> bool: system root process (ignored)
+        self.tagged = {}       # address -> pid
+        self.last = None
+        self.client_cache = ([], 0.0)
+
+    def get_clients(self, force=False):
+        cl, t = self.client_cache
+        if force or time.monotonic() - t > 3:
+            cl = clients()
+            self.client_cache = (cl, time.monotonic())
+        return cl
+
+    def candidates(self):
+        me = os.getuid()
+        out = []
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            try:
+                uid = os.stat(f"/proc/{name}").st_uid     # follows the effective uid
+            except OSError:
+                continue
+            if uid == 0:
+                out.append(int(name))
+            elif TEST_COMM and uid == me:
+                st = stat(int(name))
+                if st and st[2] == TEST_COMM:
+                    out.append(int(name))
+        return out
+
+    def chain(self, pid):
+        seen = []
+        while pid > 1 and len(seen) < 64:
+            seen.append(pid)
+            st = stat(pid)
+            if not st:
+                break
+            pid = st[0]
+        return seen
+
+    def scan(self):
+        cands = self.candidates()
+        admin = {}             # address -> {pid, class}
+        procs = 0
+        cl = None
+        refreshed = False
+        for pid in cands:
+            st = stat(pid)
+            if not st:
+                continue
+            key = (pid, st[1])
+            if self.verdict.get(key) is True:      # known system process
+                continue
+            if cl is None:
+                cl = self.get_clients()
+            by_pid = {c["pid"]: c for c in cl if c.get("pid", -1) > 0}
+            hit = next((by_pid[p] for p in self.chain(pid) if p in by_pid), None)
+            if hit is None and not refreshed and st[0] != 2:
+                # maybe a window that just opened: refresh once per scan before calling it a
+                # system process (kernel threads, ppid 2, never have a window)
+                refreshed = True
+                cl = self.get_clients(force=True)
+                by_pid = {c["pid"]: c for c in cl if c.get("pid", -1) > 0}
+                hit = next((by_pid[p] for p in self.chain(pid) if p in by_pid), None)
+            if hit is None:
+                # no window ancestor: system service (cached), unless it's under our session
+                # (e.g. a terminal that closed: then it's gone soon anyway)
+                self.verdict[key] = True
+                continue
+            self.verdict[key] = False
+            procs += 1
+            admin[hit["address"]] = {"pid": hit["pid"], "class": hit.get("class", "")}
+        if len(self.verdict) > 4000:
+            live = set(cands)
+            self.verdict = {k: v for k, v in self.verdict.items() if k[0] in live}
+        return admin, procs
+
+    def apply(self, admin, procs):
+        for addr in list(self.tagged):
+            if addr not in admin:
+                hypr(f"/dispatch hl.dsp.window.tag({{ tag = '-{TAG}', window = 'address:{addr}' }})")
+                del self.tagged[addr]
+        for addr, info in admin.items():
+            if addr not in self.tagged:
+                hypr(f"/dispatch hl.dsp.window.tag({{ tag = '+{TAG}', window = 'address:{addr}' }})")
+                self.tagged[addr] = info["pid"]
+        state = {"active": bool(admin), "procs": procs,
+                 "windows": [{"address": a, "pid": i["pid"], "class": i["class"]} for a, i in admin.items()]}
+        if state != self.last:
+            os.makedirs(RUN, exist_ok=True)
+            tmp = OUT + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(state, f)
+            os.replace(tmp, OUT)
+            self.last = state
+
+    def clear(self):
+        self.apply({}, 0)
+
+
+def main():
+    w = Watcher()
+    w.clear()
+    try:
+        n = 0
+        on = enabled()
+        while True:
+            n += 1
+            if n % 10 == 0:
+                on = enabled()
+            try:
+                w.apply(*w.scan()) if on else w.clear()
+            except Exception as e:  # never die on a race with /proc
+                print(f"mochi-crown: {e}", file=sys.stderr)
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        w.clear()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,6 @@
+# Mochi hoodie tor sidecar (MOCHI-OS #26): the lab's only way out in "tor" mode.
+FROM docker.io/library/archlinux:latest
+RUN pacman -Sy --noconfirm --needed tor && pacman -Scc --noconfirm
+COPY torrc /etc/tor/torrc
+USER tor
+CMD ["tor", "-f", "/etc/tor/torrc"]

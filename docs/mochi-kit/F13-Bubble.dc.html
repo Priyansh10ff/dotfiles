@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>28 bubble</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes bop{0%,100%{transform:scale(1,1)}50%{transform:scale(1.06,.9)}}
+@keyframes wob{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-7px)}80%{transform:translateX(7px)}}
+@keyframes tapA{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes bar{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{0%,60%{opacity:1}61%,100%{opacity:.15}}
+@keyframes rain{0%{transform:translateY(-30px)}100%{transform:translateY(340px)}}
+@keyframes drift{0%{transform:translateX(0)}50%{transform:translateX(24px)}100%{transform:translateX(0)}}
+@keyframes pop{0%{transform:scale(.6);opacity:0}45%{transform:scale(1.08);opacity:1}65%{transform:scale(.97)}80%,100%{transform:scale(1);opacity:1}}
+@keyframes squash{0%,30%{transform:scale(1,1);opacity:1}60%{transform:scale(1.12,.55);opacity:1}100%{transform:scale(.7,.1);opacity:0}}
+@keyframes slidein{0%{transform:translateX(120px);opacity:0}55%{transform:translateX(-10px);opacity:1}75%{transform:translateX(4px)}100%{transform:translateX(0);opacity:1}}
+@keyframes fly{0%{transform:translate(0,0) scale(1)}100%{transform:translate(150px,110px) scale(.35)}}
+@keyframes flash{0%,100%{opacity:0}10%{opacity:.9}}
+@keyframes float{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-34px);opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+
+@keyframes hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-16px)}}
+@keyframes pkt{0%{transform:translateX(0);opacity:0}10%,90%{opacity:1}100%{transform:translateX(var(--d,200px));opacity:0}}
+@keyframes pulse{0%{transform:scale(.7);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+@keyframes sweep{to{transform:rotate(360deg)}}
+@keyframes arcj{0%{transform:translate(0,0)}50%{transform:translate(var(--mx,90px),var(--my,-90px))}100%{transform:translate(var(--ex,180px),var(--ey,40px))}}
+@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.03,.96)}}
+@keyframes bumpL{0%,100%{transform:translateX(0) rotate(0)}42%{transform:translateX(40px) rotate(4deg)}50%{transform:translateX(26px) rotate(-8deg)}}
+@keyframes bumpR{0%,100%{transform:translateX(0) rotate(0)}42%{transform:translateX(-40px) rotate(-4deg)}50%{transform:translateX(-26px) rotate(8deg)}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 820px; position: relative; overflow: hidden; background-color: #f7e9de; background-image: radial-gradient(rgba(120,80,60,0.07) 1px, transparent 1.5px); background-size: 6px 6px; font-family: 'Fredoka', sans-serif; color: #4a3530">
+<h1 style="position: absolute; left: 60px; top: 40px; margin: 0; font-size: 44px; font-weight: 600"><span style="color: #e07a6a">28</span> · bubble</h1><div style="position: absolute; left: 60px; top: 100px; font-size: 17px; color: #8a6f66; max-width: 1300px">run any app sealed off from the rest of your laptop.</div><div style="position: absolute; left: 60px; top: 170px; width: 860px; height: 600px; border-radius: 28px; border: 3px solid #4a3530; box-shadow: 0 8px 0 #4a3530; background-color: #f7e9de; background-image: radial-gradient(rgba(120,80,60,0.07) 1px, transparent 1.5px); background-size: 6px 6px; overflow: hidden"><div style="position: absolute; left: 240px; top: 70px; width: 380px; height: 380px; border-radius: 50%; border: 5px solid #9cc7f0; background: rgba(207,227,245,.45); animation: breathe 4s ease-in-out infinite"></div><div style="position: absolute; left: 320px; top: 190px; width: 220px; height: 150px; border-radius: 16px; border: 3px solid #4a3530; background: #fffaf5; box-shadow: 0 5px 0 #4a3530; overflow: hidden; box-sizing: border-box; "><div style="height: 28px; border-bottom: 3px solid #4a3530; background: #fffaf5; display: flex; align-items: center; padding: 0 8px 0 12px; font-size: 12px; font-weight: 600"><span style="flex: 1">[untrusted app]</span><span style="display: flex; gap: 5px"><span style="width: 13px; height: 13px; border-radius: 50%; background: #ffe8a3; border: 2px solid #4a3530; box-sizing: border-box"></span><span style="width: 13px; height: 13px; border-radius: 50%; background: #cfe8d4; border: 2px solid #4a3530; box-sizing: border-box"></span><span style="width: 13px; height: 13px; border-radius: 50%; background: #ffb3a7; border: 2px solid #4a3530; box-sizing: border-box"></span></span></div><div style="padding: 10px 12px; font-family: monospace; font-size: 11px; line-height: 1.6"><div>running sealed off</div></div></div><div style="position: absolute; left: 60px; top: 120px; "><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #fffaf5; color: #8a6f66; font-size: 13px; font-weight: 600; white-space: nowrap">✕ your files</span></div><div style="position: absolute; left: 60px; top: 200px; "><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #fffaf5; color: #8a6f66; font-size: 13px; font-weight: 600; white-space: nowrap">✕ network</span></div><div style="position: absolute; left: 60px; top: 280px; "><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #fffaf5; color: #8a6f66; font-size: 13px; font-weight: 600; white-space: nowrap">✕ camera + mic</span></div><div style="position: absolute; left: 650px; top: 120px; "><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #cfe8d4; color: #4a3530; font-size: 13px; font-weight: 600; white-space: nowrap">✓ its own folder</span></div><div style="position: absolute; left: 650px; top: 200px; "><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #cfe8d4; color: #4a3530; font-size: 13px; font-weight: 600; white-space: nowrap">✓ downloads (you allowed)</span></div><div style="position: absolute; left: 650px; top: 280px; "><span style="display: inline-block; padding: 5px 12px; border-radius: 14px; border: 3px solid #4a3530; background: #fffaf5; color: #8a6f66; font-size: 13px; font-weight: 600; white-space: nowrap">✕ other apps</span></div><div style="position: absolute; left: 110px; top: 430px; "><svg width="100" height="80" viewBox="0 0 300 240" role="img" aria-label="Mochi" style="overflow: visible"><g><path d="M30 200 C 20 110 80 40 150 40 C 220 40 280 110 270 200 C 230 215 70 215 30 200 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="7"></path><ellipse cx="88" cy="152" rx="15" ry="8" fill="#ffb3a7"></ellipse><ellipse cx="212" cy="152" rx="15" ry="8" fill="#ffb3a7"></ellipse><path d="M103 129 q 12 -12 24 0 M173 129 q 12 -12 24 0" fill="none" stroke="#4a3530" stroke-width="7" stroke-linecap="round"></path><path d="M138 148 q 12 11 24 0" fill="none" stroke="#4a3530" stroke-width="7" stroke-linecap="round"></path></g></svg></div><svg style="position: absolute; left: 196px; top: 440px" width="60" height="60" viewBox="0 0 60 60" aria-hidden="true"><circle cx="40" cy="20" r="14" fill="none" stroke="#4a3530" stroke-width="4"></circle><path d="M30 30 L8 54" stroke="#4a3530" stroke-width="5" stroke-linecap="round"></path></svg><div style="position: absolute; left: 270px; top: 480px; width: 540px; font-size: 14px; color: #4a3530; font-weight: 400; text-align: left; line-height: 1.35">drag an app onto mochi's bubble wand, or right-click any app → "open in a bubble".</div></div><section style="position: absolute; left: 950px; top: 170px; width: 430px; height: 600px; border-radius: 28px; border: 3px solid #4a3530; box-shadow: 0 8px 0 #4a3530; background: #fffaf5; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px"><b style="font-size: 20px">how it works</b><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">1</span><span style="font-size: 15px; line-height: 1.45">drag an app onto the bubble wand, or choose "open in a bubble".</span></div><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">2</span><span style="font-size: 15px; line-height: 1.45">it runs inside a visible bubble and can't see your files, network or camera.</span></div><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">3</span><span style="font-size: 15px; line-height: 1.45">you poke holes on purpose: allow one folder, or the network, with one click.</span></div><div style="display: flex; gap: 10px"><span style="flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ffb3a7; border: 3px solid #4a3530; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">4</span><span style="font-size: 15px; line-height: 1.45">pop the bubble and everything the app did inside is thrown away.</span></div><div style="margin-top: auto; padding: 12px 14px; border-radius: 16px; background: #f7e9de; font-size: 13.5px; line-height: 1.45"><b>needs:</b> linux app sandboxing (bubblewrap). some apps need a hole or two before they work.</div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""mochi-guard: the user side of Trap mochi (#27) and Sixth sense (#32). User service, no root.
+
+  - plants the bait files (once; never over an existing path) -> ~/.config/mochi/trap.json
+  - talks to the root helper mochid (/run/mochid.sock) when it's installed: bait opens spring
+    the trap; secret-file opens are allowed, learned, or held for your answer
+  - runs the fake door: a TCP listener on the LAN address, port 2222 by default; records who
+    knocked, sends nothing, closes
+  - learns per app (executable path) for 14 days: secret locations, destinations (the X-ray
+    source, every 5 s) and child programs (/proc, every 5 s). After that, new ones are flagged
+    (destinations, children) or held (secret files)
+  - serves the shell on $XDG_RUNTIME_DIR/mochi/guard.sock (JSON lines)
+
+State: ~/.local/state/mochi/sense.json (what each app did: locations, names, programs; no
+contents), trap.jsonl (catches). Nothing leaves the laptop.
+
+Shell protocol (in): {"t":"answer","id":N,"choice":"once|always|kill|deny"}
+  {"t":"freeze","pid":N} {"t":"thaw","pid":N} {"t":"pause","on":bool} {"t":"relearn"}
+  {"t":"forget","app":exe,"what":"files|dests|children","item":x} {"t":"dojo","on":bool}
+  {"t":"state"}
+(out): status, alert, ask, resolved, state
+"""
+import json
+import os
+import select
+import signal
+import socket
+import sys
+import time
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+from mochinet import Names, make_source, short_name  # noqa: E402
+
+HOME = os.path.expanduser("~")
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "mochi")
+SOCK = os.path.join(RUN, "guard.sock")
+STATE = os.path.join(HOME, ".local/state/mochi")
+SENSE = os.path.join(STATE, "sense.json")
+TRAPLOG = os.path.join(STATE, "trap.jsonl")
+TRAPCONF = os.path.join(HOME, ".config/mochi/trap.json")
+CONFIG = os.path.join(HOME, ".config/mochi/config.json")
+MOCHID = "/run/mochid.sock"
+LEARN_DAYS = 14
+
+BAITS = {
+    "~/Documents/passwords.txt":
+        "# passwords (old)\nbank: hunter2-NOT-REAL\nemail: correct-horse-FAKE\nwifi: mochi-bait-0000\n"
+        "# this file is a decoy planted by Mochi's trap. nothing real is in it.\n",
+    "~/wallet-backup.dat":
+        "MOCHI-DECOY-WALLET v1\nseed: apple banana cherry decoy decoy decoy decoy decoy decoy decoy fake fake\n"
+        "# decoy planted by Mochi's trap. not a real wallet.\n",
+    "~/.aws/credentials.bak":
+        "[default]\naws_access_key_id = AKIA-MOCHI-DECOY-0000\naws_secret_access_key = mochi/decoy/not-a-real-key\n"
+        "# decoy planted by Mochi's trap.\n",
+}
+TRAP_ALLOW = ["tracker-miner-fs-3", "tracker-extract-3", "tumblerd", "baloo_file", "baloo_file_extractor",
+              "ffmpegthumbnailer", "gnome-desktop-thumbnailer", "kioworker", "thumbnail.so",
+              "timeshift", "rsync", "borg", "restic", "deja-dup", "duplicity", "rclone", "syncthing"]
+
+# secret locations, grouped the way the cards talk about them
+SECRET_DIRS = ["~/.ssh", "~/.gnupg", "~/.aws", "~/.config/gh", "~/.local/share/keyrings"]
+BROWSERS = {".mozilla/firefox": ("firefox", ["firefox", "firefox-bin"]),
+            ".config/google-chrome": ("chrome", ["chrome", "google-chrome", "chrome_crashpad"]),
+            ".config/BraveSoftware": ("brave", ["brave", "brave-browser"]),
+            ".config/chromium": ("chromium", ["chromium"])}
+# known-good from day 1 (basenames of the executable)
+DEFAULTS = {
+    "~/.ssh": ["ssh", "ssh-agent", "ssh-add", "ssh-keygen", "scp", "sftp", "git", "git-remote-http",
+               "git-remote-https", "rsync"],
+    "~/.gnupg": ["gpg", "gpg2", "gpg-agent", "gpgsm", "scdaemon", "keyboxd", "dirmngr", "git", "pinentry",
+                 "pinentry-qt", "pinentry-gtk", "pinentry-curses"],
+    "~/.config/gh": ["gh", "git", "git-credential-gh"],
+    "~/.aws": ["aws", "aws_completer"],
+    "~/.local/share/keyrings": ["gnome-keyring-daemon", "kwalletd6", "kwalletd5", "seahorse"],
+    ".env": ["fish", "bash", "zsh", "sh", "direnv", "node", "python3", "python", "uv", "npm", "pnpm",
+             "bun", "deno", "docker", "podman", "code", "nvim", "vim", "kate"],
+}
+CHILD_IGNORE = {"kitty", "fish", "bash", "zsh", "sh", "dash", "Hyprland", "systemd", "qs", "quickshell",
+                "sudo", "env", "tmux", "screen", "xdg-open", "gio", "dbus-daemon", "dbus-broker",
+                "uwsm", "sddm-helper", "login", "mochi-guard", "python3", "python", "node",
+                "make", "cmake", "ninja", "cargo", "go", "npm", "pnpm", "git", "nvim", "vim", "code"}
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def tilde(p):
+    return "~" + p[len(HOME):] if p.startswith(HOME) else p
+
+
+def secret_key(path):
+    """Group a watched path into the location the cards talk about."""
+    t = tilde(path)
+    for d in SECRET_DIRS:
+        if t == d or t.startswith(d + "/"):
+            return d
+    for frag, (name, _) in BROWSERS.items():
+        if f"/{frag}/" in path or path.endswith("/" + frag):
+            return f"{name} passwords and cookies"
+    if "/.var/app/" in path:                          # flatpak browsers keep their profile here
+        app = path.split("/.var/app/", 1)[1].split("/", 1)[0]
+        return f"{app} passwords and cookies"
+    if os.path.basename(path) == ".env":
+        return t
+    return t
+
+
+def default_ok(key, exe):
+    base = os.path.basename(exe)
+    if key.endswith("/.env") or key == ".env":
+        return base in DEFAULTS[".env"]
+    for frag, (name, exes) in BROWSERS.items():
+        if key == f"{name} passwords and cookies":
+            return base in exes or any(e in exe for e in exes)
+    if key.endswith(" passwords and cookies") and "." in key.split()[0]:
+        return exe.startswith("/app/")                # the flatpak's own program (other flatpaks can't see it)
+    return base in DEFAULTS.get(key, [])
+
+
+def proc_info(pid):
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        exe = ""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            s = f.read()
+        r = s.rfind(")")
+        comm, ppid = s[s.find("(") + 1:r], int(s[r + 2:].split()[1])
+    except (OSError, ValueError, IndexError):
+        comm, ppid = "", 0
+    return exe, comm, ppid
+
+
+def dojo_probe(exe):
+    """the dojo's own fresh test programs: never learned, always 'new'"""
+    return os.path.basename(exe).startswith("dojo-probe-") and exe.startswith(RUN + "/dojo-")
+
+
+def conf_on(key, default=True):
+    v = load(CONFIG, {}).get(key, default)
+    return v is not False if not isinstance(v, dict) else v.get("enable", True) is not False
+
+
+class Guard:
+    def __init__(self):
+        os.makedirs(RUN, exist_ok=True)
+        os.makedirs(STATE, exist_ok=True)
+        self.clients = []                          # (sock, buffer)
+        self.server = self.listen()
+        self.mochid = None
+        self.mbuf = b""
+        self.next_try = 0
+        self.door = None
+        self.door_ip = None
+        self.door_check = 0
+        self.sense = load(SENSE, {})
+        self.sense.setdefault("started", time.time())
+        self.sense.setdefault("paused", False)
+        self.sense.setdefault("apps", {})
+        self.asks = {}                              # mochid id -> ask
+        self.dojo_until = 0
+        self.names = Names()
+        self.source = make_source()
+        self.seen_pids = set()
+        self.next_poll = 0
+        self.dirty = False
+        self.probe_flagged = set()
+        self.trap = self.plant()
+        self.save_sense()
+
+    # ---------------- plumbing
+    def listen(self):
+        try:
+            os.unlink(SOCK)
+        except FileNotFoundError:
+            pass
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.bind(SOCK)
+        os.chmod(SOCK, 0o600)
+        s.listen(4)
+        return s
+
+    def emit(self, obj):
+        line = (json.dumps(obj) + "\n").encode()
+        for c in list(self.clients):
+            try:
+                c[0].sendall(line)
+            except OSError:
+                self.clients.remove(c)
+
+    def status(self):
+        day = int((time.time() - self.sense["started"]) // 86400) + 1
+        return {"t": "status", "helper": self.mochid is not None, "learning": day <= LEARN_DAYS,
+                "day": min(day, LEARN_DAYS), "days": LEARN_DAYS, "paused": self.sense["paused"],
+                "door": f"{self.door_ip}:{self.port()}" if self.door else "", "baits": self.trap["baits"],
+                "dojo": self.dojo(), "senseOn": conf_on("sixthSense"), "trapOn": conf_on("trap")}
+
+    def dojo(self):
+        return time.time() < self.dojo_until
+
+    def learning(self):
+        return time.time() - self.sense["started"] < LEARN_DAYS * 86400
+
+    def save_sense(self):
+        save(SENSE, self.sense)
+        self.dirty = False
+
+    def app(self, exe):
+        a = self.sense["apps"].get(exe)
+        if a is None:
+            a = self.sense["apps"][exe] = {"files": [], "dests": [], "children": [], "first": time.time()}
+        return a
+
+    def learn(self, exe, what, item):
+        a = self.app(exe)
+        if item not in a[what]:
+            a[what].append(item)
+            a[what] = a[what][-300:]
+            self.dirty = True
+            return True
+        return False
+
+    # ---------------- trap
+    def plant(self):
+        conf = load(TRAPCONF, {})
+        baits = conf.get("baits")
+        if baits is None:
+            baits = []
+            for rel, text in BAITS.items():
+                path = os.path.expanduser(rel)
+                if os.path.lexists(path):           # never over something real
+                    continue
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "x") as f:
+                    f.write(text)
+                os.chmod(path, 0o600)
+                baits.append(path)
+            conf = {"baits": baits, "allow": TRAP_ALLOW, "doorPort": 2222,
+                    "note": "decoys planted by mochi-guard. 'allow' = programs that may touch them "
+                            "(thumbnailers, indexers, backups). Delete a bait and remove it here to retire it."}
+            save(TRAPCONF, conf)
+        conf.setdefault("allow", TRAP_ALLOW)
+        conf.setdefault("doorPort", 2222)
+        return conf
+
+    def port(self):
+        return int(self.trap.get("doorPort", 2222))
+
+    def lan_ip(self):
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("192.0.2.1", 9))              # no packet is sent; picks the LAN source address
+            ip = s.getsockname()[0]
+            s.close()
+            return ip
+        except OSError:
+            return None
+
+    def door_tick(self):
+        if time.time() < self.door_check:
+            return
+        self.door_check = time.time() + 30
+        ip = self.lan_ip() if conf_on("trap") else None
+        if ip == self.door_ip and (self.door is not None) == (ip is not None):
+            return
+        if self.door:
+            self.door.close()
+            self.door = None
+        self.door_ip = ip
+        if ip:
+            try:
+                d = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                d.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                d.bind((ip, self.port()))
+                d.listen(8)
+                d.setblocking(False)
+                self.door = d
+            except OSError as e:
+                print(f"mochi-guard: fake door not opened: {e}", file=sys.stderr)
+        self.emit(self.status())
+
+    def knock(self):
+        try:
+            c, addr = self.door.accept()
+            c.close()                                # sends nothing, closes
+        except OSError:
+            return
+        rec = {"t": "alert", "kind": "door", "from": addr[0], "port": self.port(), "time": time.time(),
+               "dojo": self.dojo()}
+        self.log_trap(rec)
+        self.emit(rec)
+
+    def log_trap(self, rec):
+        with open(TRAPLOG, "a") as f:
+            f.write(json.dumps({k: v for k, v in rec.items() if k != "t"}) + "\n")
+
+    def trap_event(self, ev):
+        base = os.path.basename(ev.get("exe", "")) or ev.get("comm", "")
+        if base in self.trap.get("allow", []) or ev.get("comm") in self.trap.get("allow", []):
+            return
+        if ev.get("pid") == os.getpid():
+            return
+        _, pcomm, _ = proc_info(ev.get("ppid", 0))
+        rec = {"t": "alert", "kind": "trap", "prog": base or "?", "exe": ev.get("exe", ""), "pid": ev.get("pid"),
+               "file": os.path.basename(ev.get("path", "")), "path": tilde(ev.get("path", "")),
+               "parent": os.path.basename(ev.get("pexe", "")) or pcomm or "?", "time": time.time(),
+               "dojo": self.dojo()}
+        self.log_trap(rec)
+        self.emit(rec)
+
+    # ---------------- sixth sense
+    def sense_event(self, ev):
+        exe, key = ev.get("exe") or "?", secret_key(ev.get("path", ""))
+        perm, mid = ev.get("perm"), ev.get("id")
+        on = conf_on("sixthSense")
+
+        def answer(allow):
+            if perm and mid is not None:
+                self.msend({"t": "res", "id": mid, "allow": allow})
+
+        if not on or self.sense["paused"] or exe == "?":
+            return answer(True)
+        probe = dojo_probe(exe)
+        known = not probe and (key in self.app(exe)["files"] or default_ok(key, exe))
+        if known:
+            return answer(True)
+        if self.learning():
+            if not probe:
+                self.learn(exe, "files", key)
+            return answer(True)
+        if not perm or not self.clients:            # can't ask anyone: let it through, but say so
+            answer(True)
+            self.emit({"t": "alert", "kind": "sense-file", "app": exe, "name": os.path.basename(exe),
+                       "where": key, "pid": ev.get("pid"), "time": time.time(), "held": False,
+                       "dojo": self.dojo()})
+            return
+        ask = {"t": "ask", "id": mid, "app": exe, "name": os.path.basename(exe), "where": key,
+               "path": tilde(ev.get("path", "")), "pid": ev.get("pid"),
+               "parent": os.path.basename(ev.get("pexe", "")), "time": time.time(), "deadline": time.time() + 30,
+               "dojo": self.dojo()}
+        self.asks[mid] = ask
+        self.emit(ask)
+
+    def on_answer(self, msg):
+        ask = self.asks.pop(msg.get("id"), None)
+        if not ask:
+            return
+        choice = msg.get("choice")
+        allow = choice in ("once", "always")
+        if choice == "always":
+            self.learn(ask["app"], "files", ask["where"])
+        self.msend({"t": "res", "id": ask["id"], "allow": allow})
+        if choice == "kill":
+            try:
+                os.kill(ask["pid"], signal.SIGKILL)
+            except OSError:
+                pass
+        self.emit({"t": "resolved", "id": ask["id"], "choice": choice})
+
+    def poll_activity(self):
+        """destinations (X-ray source) and child programs, every 5 s"""
+        if time.time() < self.next_poll:
+            return
+        self.next_poll = time.time() + 5
+        if not conf_on("sixthSense") or self.sense["paused"]:
+            return
+        learning = self.learning()
+        exe_of = {}
+
+        def exe(pid):
+            if pid not in exe_of:
+                exe_of[pid] = proc_info(pid)[0]
+            return exe_of[pid]
+        for c in self.source.poll():
+            e = exe(c.pid)
+            if not e:
+                continue
+            host = self.names.get(c.ip)
+            if host is None:
+                continue                                   # judged once the name is known
+            dest = short_name(host) if host else c.ip
+            if dojo_probe(e):
+                if not learning and (e, dest) not in self.probe_flagged:
+                    self.probe_flagged.add((e, dest))
+                    self.emit({"t": "alert", "kind": "sense-dest", "app": e, "name": os.path.basename(e), "dest": dest,
+                               "port": c.port, "pid": c.pid, "time": time.time(), "dojo": self.dojo()})
+                continue
+            if self.learn(e, "dests", dest) and not learning:
+                self.emit({"t": "alert", "kind": "sense-dest", "app": e, "name": os.path.basename(e), "dest": dest,
+                           "port": c.port, "pid": c.pid, "time": time.time(), "dojo": self.dojo()})
+        pids = set()
+        for n in os.listdir("/proc"):
+            if n.isdigit():
+                pids.add(int(n))
+        new = pids - self.seen_pids if self.seen_pids else set()
+        self.seen_pids = pids
+        for pid in new:
+            ce, ccomm, ppid = proc_info(pid)
+            if not ce or ppid <= 1:
+                continue
+            pe = exe(ppid)
+            if not pe or os.path.basename(pe) in CHILD_IGNORE or pe == ce or dojo_probe(pe):
+                continue
+            child = os.path.basename(ce)
+            if self.learn(pe, "children", child) and not learning:
+                self.emit({"t": "alert", "kind": "sense-child", "app": pe, "name": os.path.basename(pe),
+                           "child": child, "pid": ppid, "time": time.time(), "dojo": self.dojo()})
+        if self.dirty:
+            self.save_sense()
+
+    # ---------------- mochid
+    def mconnect(self):
+        if self.mochid or time.time() < self.next_try:
+            return
+        self.next_try = time.time() + 15
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(MOCHID)
+            self.mochid, self.mbuf = s, b""
+            self.emit(self.status())
+        except OSError:
+            pass
+
+    def msend(self, obj):
+        if self.mochid:
+            try:
+                self.mochid.sendall((json.dumps(obj) + "\n").encode())
+            except OSError:
+                self.mdrop()
+
+    def mdrop(self):
+        try:
+            self.mochid.close()
+        except (OSError, AttributeError):
+            pass
+        self.mochid = None
+        for mid in list(self.asks):
+            self.emit({"t": "resolved", "id": mid, "choice": "helper gone"})
+        self.asks.clear()
+        self.emit(self.status())
+
+    def on_mochid(self):
+        data = self.mochid.recv(65536)
+        if not data:
+            return self.mdrop()
+        self.mbuf += data
+        while b"\n" in self.mbuf:
+            line, self.mbuf = self.mbuf.split(b"\n", 1)
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("t") == "ev":
+                if ev.get("kind") == "trap":
+                    if ev.get("perm") and ev.get("id") is not None:
+                        self.msend({"t": "res", "id": ev["id"], "allow": True})   # bait: never held
+                    if conf_on("trap"):
+                        self.trap_event(ev)
+                else:
+                    self.sense_event(ev)
+            elif ev.get("t") == "timeout":
+                if self.asks.pop(ev.get("id"), None):
+                    self.emit({"t": "resolved", "id": ev["id"], "choice": "timeout"})
+
+    # ---------------- shell clients
+    def on_client(self, c):
+        try:
+            data = c[0].recv(65536)
+        except OSError:
+            data = b""
+        if not data:
+            self.clients.remove(c)
+            c[0].close()
+            return
+        c[1] += data
+        while b"\n" in c[1]:
+            line, c[1] = c[1].split(b"\n", 1)
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            t = msg.get("t")
+            if t == "answer":
+                self.on_answer(msg)
+            elif t in ("freeze", "thaw"):
+                pid = int(msg.get("pid", 0))
+                if pid > 1 and proc_info(pid)[0]:
+                    try:
+                        os.kill(pid, signal.SIGSTOP if t == "freeze" else signal.SIGCONT)
+                        self.emit({"t": "frozen" if t == "freeze" else "thawed", "pid": pid})
+                    except OSError as e:
+                        self.emit({"t": "error", "text": f"can't {t} {pid}: {e.strerror}"})
+                else:
+                    self.emit({"t": "gone", "pid": pid})      # it already exited: nothing to freeze
+            elif t == "pause":
+                self.sense["paused"] = bool(msg.get("on"))
+                self.save_sense()
+                self.emit(self.status())
+            elif t == "relearn":
+                self.sense["started"] = time.time()
+                self.save_sense()
+                self.emit(self.status())
+            elif t == "forget":
+                a = self.sense["apps"].get(msg.get("app"))
+                if a:
+                    if msg.get("what") in a and msg.get("item") in a[msg["what"]]:
+                        a[msg["what"]].remove(msg["item"])
+                    elif msg.get("what") == "app":
+                        del self.sense["apps"][msg["app"]]
+                    self.save_sense()
+                self.emit(self.state())
+            elif t == "dojo":
+                self.dojo_until = time.time() + 300 if msg.get("on") else 0
+                self.emit(self.status())
+            elif t == "state":
+                self.emit(self.state())
+                self.emit(self.status())
+
+    def state(self):
+        apps = [{"app": k, "name": os.path.basename(k), **{w: v[w] for w in ("files", "dests", "children")}}
+                for k, v in self.sense["apps"].items() if v["files"] or v["dests"] or v["children"]]
+        apps.sort(key=lambda a: a["name"])
+        return {"t": "state", "apps": apps[:200], "asks": list(self.asks.values())}
+
+    def run(self):
+        while True:
+            self.mconnect()
+            self.door_tick()
+            rl = [self.server] + [c[0] for c in self.clients]
+            if self.mochid:
+                rl.append(self.mochid)
+            if self.door:
+                rl.append(self.door)
+            r, _, _ = select.select(rl, [], [], 1.0)
+            for s in r:
+                if s is self.server:
+                    c, _ = self.server.accept()
+                    self.clients.append([c, b""])
+                    try:
+                        c.sendall((json.dumps(self.status()) + "\n").encode())
+                    except OSError:
+                        pass
+                elif s is self.mochid:
+                    try:
+                        self.on_mochid()
+                    except OSError:
+                        self.mdrop()
+                elif s is self.door:
+                    self.knock()
+                else:
+                    c = next((c for c in self.clients if c[0] is s), None)
+                    if c:
+                        self.on_client(c)
+            self.poll_activity()
+
+
+if __name__ == "__main__":
+    try:
+        Guard().run()
+    except KeyboardInterrupt:
+        pass

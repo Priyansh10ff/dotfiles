@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Mochi's milestones at login and every 30 minutes
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target
