@@ -278,7 +278,7 @@ has a switch per app and "restyle all now". `mochi-apply` runs the same pass.
 | Discord | themed in Vesktop / Vencord | a Mochi CSS theme; the official client is never patched |
 | Obsidian | themed | a CSS snippet in every vault |
 | kitty, fuzzel, hyprlock | full | Mochi colours from `render.py` |
-| Electron (Claude, VS Code), Slint, Java, Wine, games | frame only | hyprbars title bar, ink border, hard shadow, light mode through the portal, native Wayland. VS Code keeps its own theme |
+| Electron (Claude, VS Code), Slint, Java, Wine, games | frame only | hyprbars title bar, ink border, hard shadow, light mode through the portal, native Wayland. VS Code uses the Mochi colour theme from `home/mochi/.vscode` (with vscode-pets at the bottom of the Explorer) |
 | Apps run as root (Timeshift) | frame only | root's settings, not yours |
 
 Recipes live in `home/mochi/.local/share/mochi/app-themes/<app>/` (`detect`, `apply`, `revert`, `description`, optional `needs`).
