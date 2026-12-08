@@ -28,7 +28,7 @@ say()  { printf '\033[1m[mochi-cleanup]\033[0m %s\n' "$*"; }
 as_user() { sudo -u "$USER_NAME" -H -- "$@"; }
 
 # ---------------------------------------------------------------------------
-# Lists (checked with a dry run on 2026-12-04, see MOCHI-PROGRESS.md "V3 Task 1")
+# Lists (checked with a dry run on 2026-12-04)
 # ---------------------------------------------------------------------------
 
 # Plasma pieces to remove. pacman -Rns also takes their now-unneeded dependencies.

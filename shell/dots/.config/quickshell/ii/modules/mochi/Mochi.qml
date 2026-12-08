@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// Mochi design tokens (docs/mochi-kit, K11). Literal values on purpose:
+// Mochi design tokens. Literal values on purpose:
 // they must not change when end-4 regenerates matugen colours.
 // accent is the one live token: it follows the workspace flavour (A07, MochiFlavour).
 Singleton {

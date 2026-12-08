@@ -1,4 +1,4 @@
-// Mochi SDDM theme (docs/mochi-kit K08). Qt 6, Theme-API 2.0.
+// Mochi SDDM theme. Qt 6, Theme-API 2.0.
 // Uses only QtQuick + the greeter's context objects (sddm, userModel, sessionModel, keyboard, config).
 import QtQuick
 
