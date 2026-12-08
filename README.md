@@ -97,6 +97,22 @@ Two laptops with this setup can pair over the **same Wi-Fi** and then:
 
 See [Friends](#friends-the-link-between-laptops) below for setup and permissions.
 
+### Phone
+
+- **Walk-away lock**: pair your phone over Bluetooth once. When its signal stays weak for a while, the mochi waves bye and the laptop locks. When you come back, the lock screen wakes. Your password always works.
+- **Pocket mochi**: a small web page on your phone (same Wi-Fi, no app store). While the laptop is locked it shows the laptop's battery. Links, notes and photos you send to mochi come back when you open the laptop.
+
+### Demos
+
+Four show-and-tell tools on the dashboard's **demos** tab (also in mochi settings > demos). Each is **off until you switch it on**. Each shows a one-line consent note the first time. They run only while open and store nothing.
+
+| Demo | What it shows |
+|---|---|
+| **The QR that reads you** | Someone scans a QR on your screen. Their phone and your screen both show what one tap tells any website: device, browser, screen, battery, language, timezone and rough location. |
+| **The photo tells on you** | Drop a photo, or right-click it in Dolphin and choose "what does this photo reveal?". You see the GPS pin, time, phone, lens and direction. **Clean copy** saves a stripped copy next to the original, which is never changed. |
+| **What your phone shouts** | The Wi-Fi names nearby phones keep asking for, which add up to a map of where they've been. It runs only on a network you marked as yours in the radar. Without monitor mode it shows only nearby network and Bluetooth names. |
+| **Your traffic on a globe** | Pick an app and see a wire to every server it talks to, labelled with the country. Unexpected ones show in peach, using the same rules as X-ray. |
+
 ## Install
 
 > [!NOTE]
@@ -215,6 +231,36 @@ refuses it. The friends tab also has a switch that turns the whole link off.
 **Testing on one laptop:** `systemctl --user start mochi-linkd-test` runs a pretend "test friend" on 127.0.0.1:47801.
 Talk to it with `mochi-link --test ...`.
 
+## Phone and demos
+
+**Pair the phone for walk-away lock.**
+1. Pair it in quick settings > Bluetooth.
+2. In mochi settings > phone, pick it.
+3. Watch the live signal to choose a threshold for your room (default -75 dBm, held for 10 s).
+
+`mochi-walkaway` looks for the phone with a short Bluetooth scan about every 15 s. It stops looking while the session is locked by anything else. It only locks if the phone was near first, so a laptop with no phone around behaves normally.
+
+By default, coming back only wakes the lock screen. **Unlock when I'm back** (`walkAway.autoUnlock`) is a separate switch and is off. It's risky: a copied Bluetooth signal could then unlock the laptop.
+
+**Pair pocket mochi.**
+1. In mochi settings > phone, choose **pair a phone** and scan the QR with the phone's camera.
+2. The browser warns once that the page is "not private". That's because the link uses mochi's own certificate: tap advanced, then continue.
+3. Add the page to your home screen.
+
+`mochi-pocket` serves the page over HTTPS on port 47802, using the link's key, and only while a phone is paired. Nothing from the phone runs or opens:
+- links and notes go to the clipboard
+- files go to `~/Downloads/Mochi/` with a safe name, and never overwrite anything
+
+Same Wi-Fi only. Away from home would need a relay, which isn't built.
+
+**Demos.** Open them with <kbd>Super</kbd> + <kbd>H</kbd>, then the **demos** tab, or `qs ipc -c ii call mochiDemos open qr|photo|shouts|globe`.
+- The QR page listens on a random port in 47810-47899, only while the demo is open. It sets no cookies and keeps no log.
+- The phone demo's monitor mode comes from `scripts/mochi-os-root.sh` (step 6). That step adds a root-owned helper and a sudoers line that allows exactly `mochi-monitor listen` and `mochi-monitor cleanup`.
+  - The helper adds a separate `mochimon0` interface next to your normal Wi-Fi, prints only the last two bytes of each MAC, and removes the interface when the demo closes or after 5 minutes.
+  - If the card refuses, the demo stays passive and says so in `~/.local/state/mochi/demos.log`.
+  - Phones never send probe requests on 5 GHz radar (DFS) channels 52-144. On such a network the demo says so and shows the passive lists. It hears phones on 2.4 GHz or on 5 GHz channels 36-48 and 149-165.
+- Step 7 opens 47802 and 47810-47899 to local networks only.
+
 ## App styling
 
 How far each kind of app can be styled. `mochi-style-apps --list` shows where every installed app lands, and mochi settings > app styling
@@ -242,7 +288,7 @@ They only write to your own config, are marked so they can be removed, and are s
 ## Configuration
 
 Every feature can be switched off in `~/.config/mochi/config.json` (stowed from `home/mochi`). They're all on by
-default. Animations pause in fullscreen, while locked and on power-saver (the screensaver still runs).
+default, except the four demos and walk-away auto-unlock. Animations pause in fullscreen, while locked and on power-saver (the screensaver still runs).
 
 <details>
 <summary>All switches</summary>
@@ -256,6 +302,8 @@ default. Animations pause in fullscreen, while locked and on power-saver (the sc
 | Windows-style | `windowsKeys.snap`, `windowsKeys.allApps`, `windowsKeys.taskManager`, `windowsKeys.menus`, `launcher.fileSearch`, `keys.<name>` (combos) |
 | Privacy | `privacy.noRecents` (off) |
 | App styling | `appStyle.shapes`, `appStyle.fredoka`, `appStyle.auto` (the note for new apps), `appStyle.optOut` (app ids) |
+| Phone | `walkAway.enable`, `walkAway.device` (a Bluetooth address), `walkAway.threshold` (-75), `walkAway.timeout` (10), `walkAway.autoUnlock` (off), `pocket.enable` |
+| Demos (all off) | `demos.qr`, `demos.photo`, `demos.shouts`, `demos.globe` |
 
 Mochi settings (Super+I) shows all of these, generated from
 `shell/dots/.config/quickshell/ii/modules/mochi/settings/settings-schema.json`. `mochi-config get/set/unset` does the same from a terminal.
@@ -271,7 +319,7 @@ State lives in `~/.local/state/mochi/`.
 | `home/` | GNU Stow packages: `hypr-custom`, `mochi`, `mochi-icons`, `mochi-kvantum`, `mochi-os` |
 | `shell/` | end-4 dots-hyprland as a git subtree. Mochi's QML is in `shell/dots/.config/quickshell/ii/modules/mochi/`. |
 | `scripts/` | `deploy-shell`, the root/undo scripts, the cleanup scripts, and generators for icons, Kvantum and emoji |
-| `system/` | rEFInd, SDDM and Plymouth themes, the `mochid` root helper, zram and reflector configs |
+| `system/` | rEFInd, SDDM and Plymouth themes, the `mochid` and `mochi-monitor` root helpers, zram and reflector configs |
 | `hosts/rog-arch/` | rEFInd config and udev GPU rules for this laptop |
 | `packages/` | `pacman.txt` and `aur.txt` |
 | `docs/` | Screenshots and the logo |
@@ -282,6 +330,8 @@ State lives in `~/.local/state/mochi/`.
 - [Fredoka](https://github.com/hafontia/Fredoka-One) font (SIL OFL 1.1)
 - X-ray country lookup: [IP to Country Lite by DB-IP](https://db-ip.com) (CC BY 4.0), downloaded to
   `~/.local/share/mochi/geo/` and refreshed monthly
+- Globe and photo map: [Natural Earth](https://www.naturalearthdata.com) 1:110m countries (public domain), simplified in
+  `home/mochi/.local/share/mochi/geo-data/world.json`
 
 <div align="center">
 
