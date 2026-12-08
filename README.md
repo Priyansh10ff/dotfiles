@@ -63,7 +63,7 @@ and a little mochi that reacts to everything your laptop does.
 - **Camera screenshots** (Super+Shift+S): a flash, a shutter, and a stack of shots you can copy, save, edit or drag out.
 - **Lock screen guard** covers its eyes while you type your password.
 - **Wake-up**: a sleeping mochi in rEFInd, one eye opening in the splash, a yawn at login and a wave on the desktop.
-- **Screensaver**: after 3 minutes idle, doodle pets (mochis, cats, bunnies, frogs, a ghost) play on top of your real windows. Any input scatters them.
+- **Screensaver**: after 1 minute idle, doodle pets (mochis, cats, bunnies, frogs, a ghost) play on top of your real windows. Any input scatters them.
   An alarm-clock mochi stands on the ground with the real time. Every quarter hour it rings, and the pets line up for a
   parade behind a little flag. On the ground they water flowers (the garden keeps growing while the saver runs), kick a
   ball around, have a picnic and blow bubbles. Preview with Super+Ctrl+M, ring it with `qs ipc -c ii call mochiSaver ring`.
@@ -250,7 +250,7 @@ default. Animations pause in fullscreen, while locked and on power-saver (the sc
 | Group | Keys |
 |---|---|
 | Alive | `squishyWindows`, `flavours`, `livingMochi`, `mochiWatchCursor`, `mochiDance`, `mochiDizzy`, `mochiNaps`, `mochiHideInFullscreen`, `bongo`, `island`, `liveWallpaper`, `cameraScreenshot`, `lockGuard`, `wakeUp` |
-| Screensaver | `saver.enable`, `saver.startAfterSec` (180), `saver.tint` (`light` / `medium` / `strong` / `hide`), `saver.count` (`auto` or a number), `saver.clock`, `saver.clockStyle` (`cute` / `pill`), `saver.weatherExtras` |
+| Screensaver | `saver.enable`, `saver.startAfterSec` (60), `saver.tint` (`light` / `medium` / `strong` / `hide`), `saver.count` (`auto` or a number), `saver.clock`, `saver.clockStyle` (`cute` / `pill`), `saver.weatherExtras` |
 | Mochi OS | `life` (`enable`, `birthday` as `"MM-DD"`), `sudoCrown`, `xray`, `trap`, `sixthSense`, `bubble`, `glassPipe`, `radar`, `hoodie`, `tastingRoom`, `dojo` |
 | Link | `link`, `visits`, `portal`, `liveWindow`, `borrowGpu` |
 | Windows-style | `windowsKeys.snap`, `windowsKeys.allApps`, `windowsKeys.taskManager`, `windowsKeys.menus`, `launcher.fileSearch`, `keys.<name>` (combos) |

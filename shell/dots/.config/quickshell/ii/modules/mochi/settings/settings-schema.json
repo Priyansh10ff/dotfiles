@@ -157,7 +157,7 @@
   "label": "start after",
   "description": "seconds of idle before it starts.",
   "type": "slider",
-  "default": 180,
+  "default": 60,
   "group": "screensaver",
   "min": 60,
   "max": 1800,
