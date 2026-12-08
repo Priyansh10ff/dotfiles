@@ -55,7 +55,11 @@ BAITS = {
 }
 TRAP_ALLOW = ["tracker-miner-fs-3", "tracker-extract-3", "tumblerd", "baloo_file", "baloo_file_extractor",
               "ffmpegthumbnailer", "gnome-desktop-thumbnailer", "kioworker", "thumbnail.so",
-              "timeshift", "rsync", "borg", "restic", "deja-dup", "duplicity", "rclone", "syncthing"]
+              "timeshift", "rsync", "borg", "restic", "deja-dup", "duplicity", "rclone", "syncthing",
+              # file managers peek at every file in a folder (mime sniffing, previews) just by browsing it
+              "dolphin", "nautilus", "thunar", "nemo", "pcmanfm", "pcmanfm-qt", "caja", "yazi", "ranger", "lf",
+              "nnn", "spacedrive", "kded6", "kded5", "kio_thumbnail", "kiod6", "kiod5"]
+TRAP_QUIET = 600   # the same program touching the same bait alerts at most once per 10 min
 
 # secret locations, grouped the way the cards talk about them
 SECRET_DIRS = ["~/.ssh", "~/.gnupg", "~/.aws", "~/.config/gh", "~/.local/share/keyrings"]
@@ -253,7 +257,10 @@ class Guard:
                     "note": "decoys planted by mochi-guard. 'allow' = programs that may touch them "
                             "(thumbnailers, indexers, backups). Delete a bait and remove it here to retire it."}
             save(TRAPCONF, conf)
-        conf.setdefault("allow", TRAP_ALLOW)
+        merged = list(dict.fromkeys(conf.get("allow", []) + TRAP_ALLOW))   # new defaults reach old configs
+        if merged != conf.get("allow"):
+            conf["allow"] = merged
+            save(TRAPCONF, conf)
         conf.setdefault("doorPort", 2222)
         return conf
 
@@ -314,6 +321,13 @@ class Guard:
             return
         if ev.get("pid") == os.getpid():
             return
+        last = getattr(self, "_trap_seen", None)
+        if last is None:
+            last = self._trap_seen = {}
+        k, now = (base, ev.get("path", "")), time.time()
+        if now - last.get(k, 0) < TRAP_QUIET:
+            return
+        last[k] = now
         _, pcomm, _ = proc_info(ev.get("ppid", 0))
         rec = {"t": "alert", "kind": "trap", "prog": base or "?", "exe": ev.get("exe", ""), "pid": ev.get("pid"),
                "file": os.path.basename(ev.get("path", "")), "path": tilde(ev.get("path", "")),
