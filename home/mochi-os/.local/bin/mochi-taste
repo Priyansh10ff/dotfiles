@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""mochi-taste: the tasting room (MOCHI-OS #31). No root.
+
+  mochi-taste <file> [--limit 60]   taste a file; prints progress JSON lines, then the report
+  mochi-taste report <sha256>       a saved report
+
+v1 runs Linux files only (scripts and ELF programs). Anything else gets a static card: type,
+size, SHA-256, "the tasting room can only run Linux files for now".
+
+The room: a throwaway KVM virtual machine booted from a Debian cloud image downloaded once to
+~/.local/share/mochi/room/ (checksum checked), in snapshot mode (nothing is written back; the
+overlay is deleted when qemu exits), with NO network device at all, no shared folders. The
+sample and the recorder go in on a read-only disk. Inside, a fake DNS/HTTP sink records what the
+file tries to reach. Hard limit: boot timeout + the sample limit (60 s by default), then off.
+Reports: ~/.local/share/mochi/room/reports/<sha256>.json. The verdict comes from simple written
+rules below; it is a guide, not a guarantee.
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HOME = os.path.expanduser("~")
+ROOM = os.path.join(HOME, ".local/share/mochi/room")
+BASE = os.path.join(ROOM, "base.qcow2")
+REPORTS = os.path.join(ROOM, "reports")
+RECORDER = os.path.expanduser("~/.local/lib/mochi/room/recorder.py")
+IMAGE_URL = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2"
+SUMS_URL = "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS"
+BOOT_TIMEOUT = 150
+
+
+def say(**kw):
+    print(json.dumps(kw), flush=True)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def classify(path):
+    with open(path, "rb") as f:
+        head = f.read(4096)
+    desc = subprocess.run(["file", "-b", path], capture_output=True, text=True).stdout.strip()
+    if head[:4] == b"\x7fELF":
+        return "elf", desc, None
+    if head[:2] == b"#!":
+        interp = head[2:].split(b"\n", 1)[0].decode(errors="replace").strip()
+        return "script", desc, interp
+    if head[:2] == b"MZ":
+        return "windows", desc, None
+    if b"\0" not in head and any(k in head for k in (b"echo ", b"curl ", b"wget ", b"import ", b"rm ", b"chmod ")):
+        ext = os.path.splitext(path)[1].lower()
+        return "script", desc, {"py": "python3"}.get(ext[1:], "sh")
+    return "other", desc, None
+
+
+def ensure_image():
+    if os.path.exists(BASE):
+        return
+    os.makedirs(ROOM, exist_ok=True)
+    say(stage="download", text="getting the room ready (one-time download, ~330 MB)")
+    sums = subprocess.run(["curl", "-fsSL", SUMS_URL], capture_output=True, text=True).stdout
+    want = next((l.split()[0] for l in sums.splitlines() if l.endswith(" debian-13-genericcloud-amd64.qcow2")), None)
+    part = BASE + ".part"
+    subprocess.run(["curl", "-fsSL", "-o", part, IMAGE_URL], check=True)
+    h = hashlib.sha512()
+    with open(part, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    if not want or h.hexdigest() != want:
+        os.remove(part)
+        sys.exit("room image checksum mismatch")
+    os.replace(part, BASE)
+
+
+USER_DATA = """#cloud-config
+users: []
+disable_root: true
+ssh_pwauth: false
+package_update: false
+package_upgrade: false
+bootcmd:
+  - [ sh, -c, "mkdir -p /mnt/seed && mount -o ro LABEL=CIDATA /mnt/seed && cp /mnt/seed/recorder.py /run/recorder.py && (python3 /run/recorder.py > /dev/ttyS0 2>&1 &)" ]
+"""
+
+
+def run_room(sample, kind, interp, limit):
+    ensure_image()
+    tmp = tempfile.mkdtemp(prefix="mochi-room-", dir=os.environ.get("XDG_RUNTIME_DIR"))
+    try:
+        seed = os.path.join(tmp, "seed")
+        os.makedirs(seed)
+        with open(os.path.join(seed, "meta-data"), "w") as f:
+            f.write(f"instance-id: room-{int(time.time())}\nlocal-hostname: room\n")
+        with open(os.path.join(seed, "user-data"), "w") as f:
+            f.write(USER_DATA)
+        shutil.copy(RECORDER, os.path.join(seed, "recorder.py"))
+        shutil.copy(sample, os.path.join(seed, "sample"))
+        with open(os.path.join(seed, "room.json"), "w") as f:
+            json.dump({"name": os.path.basename(sample), "kind": kind, "limit": limit,
+                       "shebang": kind == "script" and open(sample, "rb").read(2) == b"#!",
+                       "interp": (interp or "sh").split("/")[-1].split()[0] if interp else "sh"}, f)
+        timeline = os.path.join(tmp, "timeline.jsonl")
+        console = os.path.join(tmp, "console.log")
+        args = ["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-m", "1024", "-smp", "2",
+                "-vga", "std",
+                "-snapshot", "-no-reboot", "-display", "none", "-nic", "none", "-nodefaults",
+                "-drive", f"file={BASE},if=virtio,format=qcow2",
+                "-drive", f"file=fat:16:{seed},if=virtio,format=vvfat,read-only=on,label=CIDATA",
+                "-device", "virtio-serial", "-chardev", f"file,id=tl,path={timeline}",
+                "-device", "virtserialport,chardev=tl,name=mochi.timeline",
+                "-serial", f"file:{console}", "-smbios", "type=1,serial=ds=nocloud"]
+        say(stage="boot", text="sealed room starting (no network, nothing shared)")
+        q = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        started, running_seen = time.time(), False
+        deadline = started + BOOT_TIMEOUT + limit + 15
+        while q.poll() is None:
+            if time.time() > deadline:
+                q.kill()
+                say(stage="timeout", text="hard time limit: room switched off")
+                break
+            if not running_seen and os.path.exists(timeline) and os.path.getsize(timeline) > 0:
+                running_seen = True
+                say(stage="running", text="file running", boot=round(time.time() - started, 1))
+            time.sleep(0.5)
+        err = q.stderr.read() if q.stderr else ""
+        events = []
+        try:
+            with open(timeline, errors="replace") as f:
+                for line in f:
+                    try:
+                        events.append(json.loads(line))
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+        if not events:
+            tail = ""
+            try:
+                tail = open(console, errors="replace").read()[-1500:]
+            except OSError:
+                pass
+            return None, f"the room didn't record anything ({err.strip()[-300:] or 'see console'})", tail
+        return events, "", ""
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)       # seed, timeline; qemu's overlay is already gone
+
+
+# ---------------------------------------------------------------- plain words + verdict
+def explain(events, name):
+    steps, flags = [], set()
+    t0 = next((e["t"] for e in events if e["kind"] == "run"), 0)
+    persist = ("/.config/autostart", "/.bashrc", "/.profile", "/.config/systemd", "/etc/cron", "/var/spool/cron",
+               "/.bash_profile", "/etc/profile.d", "/etc/systemd")
+    deleted_docs = changed_docs = 0
+    for e in events:
+        t = round(max(0, e["t"] - t0), 1)
+        k = e["kind"]
+        if k == "proc":
+            exe = os.path.basename(e["exe"])
+            if exe in ("bash", "sh", "dash") and e["cmd"].endswith(name):
+                continue
+            nice = {"curl": "tried to download something", "wget": "tried to download something",
+                    "nc": "opened a raw network connection", "ncat": "opened a raw network connection",
+                    "crontab": "tried to schedule itself", "systemctl": "tried to touch system services",
+                    "chmod": "changed file permissions", "base64": "decoded hidden data", "openssl": "used encryption"}
+            steps.append({"t": t, "text": f"started a second program ({exe})" + (f": {nice[exe]}" if exe in nice else ""),
+                          "detail": e["cmd"]})
+            flags.add("child")
+            if exe in ("curl", "wget", "nc", "ncat"):
+                flags.add("download")
+        elif k == "file":
+            p, op = e["path"], e["op"]
+            if "/Downloads/" in p and os.path.basename(p) == name:
+                continue
+            base = os.path.basename(p)
+            if any(x in p for x in persist) and op in ("created", "changed", "moved here"):
+                steps.append({"t": t, "text": "set itself up to start again later", "detail": f"{op}: {p}"})
+                flags.add("persist")
+            elif base.startswith(".") and op in ("created", "moved here"):
+                steps.append({"t": t, "text": "made a hidden file", "detail": p})
+                flags.add("hidden")
+            elif "/Documents/" in p and op in ("deleted", "moved away", "changed"):
+                if op == "changed":
+                    changed_docs += 1
+                else:
+                    deleted_docs += 1
+                steps.append({"t": t, "text": "changed your documents" if op == "changed" else "removed a document",
+                              "detail": f"{op}: {p}"})
+            elif op == "made runnable":
+                steps.append({"t": t, "text": "made a file runnable", "detail": p})
+                flags.add("runnable")
+            elif op in ("created", "changed", "moved here", "deleted"):
+                steps.append({"t": t, "text": f"{'created' if op != 'deleted' else 'deleted'} a file", "detail": p})
+        elif k == "dns":
+            steps.append({"t": t, "text": f"looked up {e['name']}", "detail": "answered by the fake sink"})
+            flags.add("net")
+        elif k == "net":
+            where = e.get("host") or e.get("ip")
+            steps.append({"t": t, "text": f"tried to reach a server ({where}, port {e['port']})",
+                          "detail": e.get("what", "")})
+            flags.add("net")
+        elif k == "timeout":
+            steps.append({"t": t, "text": f"was still running after {e['limit']}s: stopped", "detail": ""})
+            flags.add("long")
+        elif k == "exit":
+            steps.append({"t": t, "text": f"finished (exit code {e['code']})", "detail": ""})
+    if deleted_docs + changed_docs >= 3:
+        flags.add("scramble")
+        steps.append({"t": steps[-1]["t"] if steps else 0, "text": "tried to scramble the documents folder",
+                      "detail": f"{changed_docs} changed, {deleted_docs} removed"})
+    steps.sort(key=lambda s: s["t"])
+    dedup = []
+    for st in steps:                                   # A + AAAA lookups etc. read as one step
+        if not dedup or (dedup[-1]["text"], dedup[-1]["detail"]) != (st["text"], st["detail"]):
+            dedup.append(st)
+    steps = dedup[:200]
+    if flags & {"persist", "scramble"} or {"download", "runnable"} <= flags:
+        verdict = "looks dangerous"
+    elif flags & {"net", "hidden", "download", "runnable", "long"}:
+        verdict = "suspicious"
+    else:
+        verdict = "nothing unusual seen"
+    out = next((e["text"] for e in events if e["kind"] == "output"), "")
+    return steps, verdict, sorted(flags), out
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        print(__doc__)
+        return 2
+    if a[0] == "report" and len(a) == 2:
+        print(open(os.path.join(REPORTS, a[1] + ".json")).read())
+        return 0
+    path = os.path.realpath(a[0])
+    limit = int(a[a.index("--limit") + 1]) if "--limit" in a else 60
+    if not os.path.isfile(path):
+        sys.exit(f"not a file: {a[0]}")
+    os.makedirs(REPORTS, exist_ok=True)
+    digest = sha256(path)
+    kind, desc, interp = classify(path)
+    rep = {"name": os.path.basename(path), "sha256": digest, "size": os.path.getsize(path), "type": desc,
+           "kind": kind, "time": time.time(), "ran": False}
+    if kind not in ("elf", "script"):
+        rep["note"] = "the tasting room can only run Linux files for now"
+        say(stage="static", report=rep)
+    else:
+        events, err, console = run_room(path, kind, interp, limit)
+        if events is None:
+            rep.update({"error": err, "console": console})
+        else:
+            steps, verdict, flags, output = explain(events, rep["name"])
+            rep.update({"ran": True, "steps": steps, "verdict": verdict, "flags": flags, "output": output,
+                        "events": len(events),
+                        "note": "a guide, not a guarantee. the room was destroyed; your laptop was untouched."})
+        say(stage="done", report=rep)
+    with open(os.path.join(REPORTS, digest + ".json"), "w") as f:
+        json.dump(rep, f, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
