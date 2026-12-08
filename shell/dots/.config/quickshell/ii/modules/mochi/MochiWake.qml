@@ -13,6 +13,36 @@ Singleton {
     property bool waving: false      // mascot at the bottom centre, waving
     property bool taskbarPeek: false // taskbar shown once, after the hop
 
+    // Unlock hello: every time the lock screen goes away the mochi waves where it sits and says
+    // hi in a bubble. The words follow how long you were away. Switch: mascot > "says hi after
+    // unlock" (unlockHello).
+    property bool hello: false
+    property string greeting: ""
+    property real lockedAt: 0
+    property string lastMorning: ""     // the date of the last "good morning", so it's once a day
+    readonly property string who: (Quickshell.env("USER") || "").toLowerCase()
+    readonly property bool locked: MochiConfig.locked
+    onLockedChanged: {
+        if (locked) { lockedAt = Date.now(); hello = false; greeting = ""; return; }
+        if (lockedAt) greet((Date.now() - lockedAt) / 60000);
+    }
+    function greet(away) {
+        if (MochiConfig.get("unlockHello", true) === false || MochiConfig.livingMochi === false) return;
+        const d = new Date(), h = d.getHours(), day = d.toDateString();
+        const pick = l => l[Math.floor(Math.random() * l.length)];
+        let t;
+        if (h >= 5 && h < 12 && away >= 30 && lastMorning !== day) { t = `good morning, ${who}`; lastMorning = day; }
+        else if (away < 3) t = pick(["that was quick!", "oh, hi again", "back already?"]);
+        else if (away < 45) t = pick([`welcome back, ${who}`, "hi hi!", "i kept your seat warm"]);
+        else if (away < 240) t = pick(["missed you!", `there you are, ${who}`, "yay, you're back"]);
+        else t = pick([`hi ${who}! long time`, "you were gone ages", "hello again!"]);
+        if (h >= 23 || h < 4) t = pick(["it's late… hi though", `sleepy hi, ${who}`]);
+        greeting = t;
+        hello = true;
+        helloTimer.restart();
+    }
+    Timer { id: helloTimer; interval: 3800; onTriggered: { root.hello = false; root.greeting = ""; } }
+
     function start() {
         waving = true;
         waveTimer.restart();
@@ -33,5 +63,6 @@ Singleton {
     IpcHandler {
         target: "mochiWake"
         function replay(): void { root.start() }   // see it again without logging out
+        function hello(minutesAway: int): void { if (!root.locked) root.greet(minutesAway); }   // try it
     }
 }

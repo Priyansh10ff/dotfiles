@@ -35,7 +35,7 @@ Item {
     readonly property real k: art.width / 300   // art units -> pixels
     readonly property string ink: "#4a3530"
     readonly property string blushColor: MochiFlavour.target.toString()
-    readonly property bool waving: MochiWake.waving        // A06: hello wave on session start
+    readonly property bool waving: MochiWake.waving || MochiWake.hello   // A06 hello wave; also after every unlock
     readonly property bool composed: waving || (living && ["watch", "dance", "dizzy", "yawn", "nap"].includes(mood))
     readonly property bool usePupils: composed && mood === "watch" && !waving
     property bool shy: false

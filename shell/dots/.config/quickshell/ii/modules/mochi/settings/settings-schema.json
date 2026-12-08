@@ -109,6 +109,15 @@
   "group": "mascot"
  },
  {
+  "key": "unlockHello",
+  "label": "says hi after unlock",
+  "description": "every time you unlock, the mochi waves and says hi. the words follow how long you were away.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot",
+  "needs": "livingMochi"
+ },
+ {
   "key": "cameraScreenshot",
   "label": "camera screenshots",
   "description": "a shutter, a flash and a little stack of the last shots in the corner.",

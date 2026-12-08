@@ -186,6 +186,33 @@ Scope {
                     }
                 }
             }
+            // unlock hello: a speech bubble in the headroom above the head
+            Rectangle {
+                id: helloBubble
+                readonly property bool on: MochiWake.greeting !== "" && !mascotBox.away
+                anchors.horizontalCenter: mascotBox.horizontalCenter
+                y: 6 * mascotWin.s
+                width: Math.min(helloText.implicitWidth + 32 * mascotWin.s, mascotWin.width - 8)
+                height: 42 * mascotWin.s
+                radius: height / 2
+                color: Mochi.paper
+                border.width: 3; border.color: Mochi.ink
+                scale: on ? 1 : 0
+                transformOrigin: Item.Bottom
+                Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                Rectangle { // shadow
+                    z: -1; anchors.fill: parent; anchors.topMargin: 4 * mascotWin.s; anchors.bottomMargin: -4 * mascotWin.s
+                    radius: parent.radius; color: Mochi.ink
+                }
+                Text {
+                    id: helloText
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, parent.width - 24 * mascotWin.s)
+                    elide: Text.ElideRight
+                    text: MochiWake.greeting || " "
+                    color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 17 * mascotWin.s; font.weight: Font.DemiBold
+                }
+            }
             Text {
                 visible: tasteDrop.containsDrag
                 anchors { horizontalCenter: mascotBox.horizontalCenter; bottom: dropZone.top; bottomMargin: 6 }
