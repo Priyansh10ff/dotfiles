@@ -1,6 +1,6 @@
 . "$MOCHI_RECIPE/../_lib/chromium.sh"
 case "$MOCHI_APP" in
-    com.google.Chrome) mochi_chromium revert "$HOME/.var/app/com.google.Chrome/config" chrome-flags.conf ;;
     chromium) mochi_chromium revert "$HOME/.config" chromium-flags.conf ;;
+    com.google.Chrome) mochi_chromium revert "$HOME/.var/app/com.google.Chrome/config" chrome-flags.conf ;;
     *) mochi_chromium revert "$HOME/.config" chrome-flags.conf ;;
 esac
