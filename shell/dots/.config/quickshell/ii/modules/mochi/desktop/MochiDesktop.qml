@@ -9,6 +9,7 @@ import qs.modules.mochi
 import qs.modules.mochi.crown
 import qs.modules.mochi.taste
 import qs.modules.mochi.link
+import qs.modules.mochi.menu
 
 // K01 desktop widgets, drawn on the bottom layer (under windows, click-through):
 // big clock with "pm" in alert, date + weather, the GitHub card (N04) and the mascot (K10).
@@ -67,8 +68,19 @@ Scope {
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
             anchors { top: true; bottom: true; left: true; right: true }
-            mask: Region { item: githubCard } // only the GitHub card takes the mouse
+            // only the GitHub card takes the mouse; with right-click menus on, the whole desktop does
+            // (right-click = the desktop menu, MOCHI-WIN #7; left clicks still do nothing here)
+            mask: MochiConfig.rightClickMenus ? wholeMask : cardMask
+            property Region cardMask: Region { item: githubCard }
+            property Region wholeMask: Region { item: desktopClicks }
             visible: !GlobalStates.screenLocked
+            MouseArea {
+                id: desktopClicks
+                anchors.fill: parent
+                z: -1
+                acceptedButtons: Qt.RightButton
+                onClicked: MochiWinKeys.desktopMenu()
+            }
 
             // Clock + date/weather
             Column {

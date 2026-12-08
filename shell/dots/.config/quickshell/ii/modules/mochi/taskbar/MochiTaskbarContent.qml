@@ -7,6 +7,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.ii.bar
 import qs.modules.mochi
+import qs.modules.mochi.menu
 
 // K01 taskbar pill: launcher (arch logo) · workspace dots | apps | status · tray · clock
 Item {
@@ -47,7 +48,12 @@ Item {
                 implicitHeight: 46
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: GlobalStates.overviewOpen = !GlobalStates.overviewOpen
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                // MOCHI-WIN #7: right-click = the quick admin menu (Super+Shift+X)
+                onClicked: m => {
+                    if (m.button === Qt.RightButton && MochiConfig.rightClickMenus) MochiWinKeys.adminMenu({ corner: "above" });
+                    else GlobalStates.overviewOpen = !GlobalStates.overviewOpen;
+                }
                 Rectangle {
                     anchors.fill: parent
                     radius: width / 2

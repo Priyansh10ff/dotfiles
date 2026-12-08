@@ -42,6 +42,9 @@ import qs.modules.mochi.hoodie // Mochi OS-2 #26
 import qs.modules.mochi.link // Mochi OS-3 link
 import qs.modules.mochi.taste // Mochi OS-2 #31
 import qs.modules.mochi.dojo // Mochi OS-2 #33
+import qs.modules.mochi.menu // MOCHI-WIN menus, pickers, super+number
+import qs.modules.mochi.settings // MOCHI-WIN settings app
+import qs.modules.mochi.taskmgr // MOCHI-WIN task manager
 
 Scope {
     PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTaskbar {} } // Mochi: was Bar {}
@@ -78,4 +81,7 @@ Scope {
     PanelLoader { extraCondition: MochiConfig.bubble; component: MochiBubbleChips {} }
     PanelLoader { extraCondition: MochiConfig.hoodie; component: MochiHoodieLayer {} }
     PanelLoader { extraCondition: MochiConfig.link; component: MochiLinkLayer {} }
+    PanelLoader { component: MochiMenuLayer {} } // MOCHI-WIN: right-click menus, clear recents, snap layouts, displays, super+number
+    PanelLoader { component: MochiSettingsWindow {} } // MOCHI-WIN: mochi settings (Super+I); unloaded while closed
+    PanelLoader { extraCondition: MochiConfig.taskManager; component: MochiTaskManagerWindow {} } // MOCHI-WIN: task manager (Ctrl+Shift+Esc); unloaded while closed
 }
