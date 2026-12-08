@@ -122,4 +122,40 @@ Singleton {
     readonly property string lines: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50" viewBox="0 0 50 50"><path d="M6 10 h22 M2 25 h28 M6 40 h22" stroke="${ink}" stroke-width="4" stroke-linecap="round"/></svg>`)
     readonly property string drop: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="24" viewBox="0 0 10 24"><rect x="2" y="2" width="6" height="20" rx="3" fill="#9cc3e6" stroke="${ink}" stroke-width="1.6"/></svg>`)
     readonly property string puddle: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="24" viewBox="0 0 200 24"><ellipse cx="100" cy="12" rx="96" ry="9" fill="#cfe3f5" stroke="${ink}" stroke-width="2.5" stroke-opacity="0.7"/></svg>`)
+
+    // ---- ground toys (MOCHI saver v2) ----
+    // the clock mochi: a round alarm clock with bells, feet and a little face (200x220; dial
+    // centre 100,112 r 70; the hands are drawn in QML on top). k = boil variant.
+    function alarm(k, mood) {
+        const r = rng(k * 53 + 11);
+        const W = d => wobble(d, r, 2.2);
+        const eyes = mood === "ring" ? dot(80, 146, 8) + dot(120, 146, 8) + `<ellipse cx="100" cy="164" rx="7" ry="8" fill="${ink}"/>`
+            : mood === "sleep" ? line("M72 146 q 8 7 16 0 M112 146 q 8 7 16 0", 5) + line("M94 162 q 6 4 12 0", 4)
+            : line("M72 148 q 8 -9 16 0 M112 148 q 8 -9 16 0", 5) + line("M92 160 q 8 8 16 0", 5);
+        return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="220" viewBox="0 0 200 220">`
+            + `<path d="${W("M58 192 L44 214 M142 192 L156 214")}" stroke="${ink}" stroke-width="9" stroke-linecap="round"/>`
+            + `<path d="${W("M100 30 V 18 M86 16 H 114")}" stroke="${ink}" stroke-width="7" stroke-linecap="round" fill="none"/>`
+            + `<path d="${W("M22 58 C 22 30 54 18 70 34 Z")}" fill="#ffe8a3" stroke="${ink}" stroke-width="6" stroke-linejoin="round"/>`
+            + `<path d="${W("M178 58 C 178 30 146 18 130 34 Z")}" fill="#ffe8a3" stroke="${ink}" stroke-width="6" stroke-linejoin="round"/>`
+            + `<path d="${W("M100 40 C 142 40 172 72 172 112 C 172 152 142 184 100 184 C 58 184 28 152 28 112 C 28 72 58 40 100 40 Z")}" fill="#ffb3a7" stroke="${ink}" stroke-width="7" stroke-linejoin="round"/>`
+            + `<path d="${W("M100 52 C 134 52 160 78 160 112 C 160 146 134 172 100 172 C 66 172 40 146 40 112 C 40 78 66 52 100 52 Z")}" fill="#fffaf5" stroke="${ink}" stroke-width="4"/>`
+            + dot(100, 62, 4) + dot(150, 112, 4) + dot(50, 112, 4)
+            + `<ellipse cx="66" cy="158" rx="9" ry="5" fill="#ffb3a7"/><ellipse cx="134" cy="158" rx="9" ry="5" fill="#ffb3a7"/>`
+            + eyes + `</svg>`);
+    }
+    function flower(petal) { // 60x90, stem base at (30, 90)
+        return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="90" viewBox="0 0 60 90">`
+            + `<path d="M30 88 C 28 70 32 52 30 34" stroke="${ink}" stroke-width="4" fill="none" stroke-linecap="round"/>`
+            + `<path d="M30 66 C 18 56 10 62 12 68 C 20 72 26 70 30 66 Z" fill="#cfe8d4" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/>`
+            + `<circle cx="30.0" cy="16.0" r="9" fill="${petal}" stroke="${ink}" stroke-width="3.5"/><circle cx="40.5" cy="23.6" r="9" fill="${petal}" stroke="${ink}" stroke-width="3.5"/><circle cx="36.5" cy="35.9" r="9" fill="${petal}" stroke="${ink}" stroke-width="3.5"/><circle cx="23.5" cy="35.9" r="9" fill="${petal}" stroke="${ink}" stroke-width="3.5"/><circle cx="19.5" cy="23.6" r="9" fill="${petal}" stroke="${ink}" stroke-width="3.5"/>`
+            + `<circle cx="30" cy="27" r="6" fill="#ffe8a3" stroke="${ink}" stroke-width="3"/></svg>`);
+    }
+    readonly property string sprout: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="90" viewBox="0 0 60 90"><path d="M30 88 V 70" stroke="${ink}" stroke-width="4" stroke-linecap="round"/><path d="M30 72 C 20 62 12 66 14 72 C 20 76 26 75 30 72 Z M30 72 C 40 62 48 66 46 72 C 40 76 34 75 30 72 Z" fill="#cfe8d4" stroke="${ink}" stroke-width="3" stroke-linejoin="round"/></svg>`)
+    readonly property string can: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60" viewBox="0 0 80 60"><path d="M14 22 h 34 v 30 h -34 Z" fill="#cfe3f5" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M48 30 L 72 14 L 76 20 L 50 40" fill="#cfe3f5" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M18 22 C 18 6 44 6 44 22" fill="none" stroke="${ink}" stroke-width="4"/></svg>`)
+    readonly property string ball: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 60 60"><circle cx="30" cy="30" r="25" fill="#fffaf5" stroke="${ink}" stroke-width="4.5"/><path d="M30 5 C 18 18 18 42 30 55 Z" fill="#ffb3a7"/><path d="M30 5 C 42 18 42 42 30 55" fill="#cfe3f5"/><path d="M5 30 H 55" stroke="${ink}" stroke-width="3"/><circle cx="30" cy="30" r="25" fill="none" stroke="${ink}" stroke-width="4.5"/></svg>`)
+    readonly property string blanket: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="50" viewBox="0 0 320 50"><path d="M24 8 H 296 L 314 44 H 6 Z" fill="#fffaf5" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M70 8 L 56 44 M126 8 L 120 44 M194 8 L 200 44 M250 8 L 264 44 M15 26 H 305" stroke="#ffb3a7" stroke-width="9" stroke-opacity="0.8"/><path d="M24 8 H 296 L 314 44 H 6 Z" fill="none" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/></svg>`)
+    readonly property string cake: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="70" height="70" viewBox="0 0 70 70"><path d="M12 36 h 46 v 26 h -46 Z" fill="#fffaf5" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M12 42 q 6 8 11 0 q 6 8 12 0 q 6 8 12 0 q 6 8 11 0" fill="none" stroke="#ffb3a7" stroke-width="5"/><path d="M35 36 V 22" stroke="${ink}" stroke-width="4"/><path d="M35 8 C 29 15 30 20 35 20 C 40 20 41 15 35 8 Z" fill="#ffe8a3" stroke="${ink}" stroke-width="3"/></svg>`)
+    readonly property string bubble: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="16" fill="#cfe3f5" fill-opacity="0.45" stroke="${ink}" stroke-width="2.5"/><path d="M11 15 q 3 -5 8 -6" stroke="#fffaf5" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`)
+    readonly property string flag: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="60" viewBox="0 0 40 60"><path d="M6 58 V 4" stroke="${ink}" stroke-width="4" stroke-linecap="round"/><path d="M8 6 L 36 14 L 8 24 Z" fill="#ffb3a7" stroke="${ink}" stroke-width="3.5" stroke-linejoin="round"/></svg>`)
+    readonly property string note: uri(`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="36" viewBox="0 0 30 36"><path d="M10 28 V 6 L 26 2 V 22" stroke="${ink}" stroke-width="3.5" fill="none" stroke-linejoin="round"/><ellipse cx="7" cy="28" rx="6" ry="5" fill="${ink}"/><ellipse cx="23" cy="24" rx="6" ry="5" fill="${ink}"/></svg>`)
 }

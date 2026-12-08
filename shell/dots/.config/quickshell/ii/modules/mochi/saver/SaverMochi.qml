@@ -98,6 +98,21 @@ Item {
         case "bump": { const p = (e % 1800) / 1800; x = x0 + facing * keyed(p, bumpX); rot = facing * keyed(p, bumpR); break; }
         case "roll": { const u = 1 - (1 - t) * (1 - t); x = x0 + (x1 - x0) * u; rot = facing * 720 * u; break; }
         case "hop": y = y0 - 26 * Math.abs(Math.sin(Math.PI * e / 380)); break;
+        // ---- ground games ----
+        case "parade": { // conga line: bouncier walk with a sway
+            x = x0 + (x1 - x0) * t;
+            y = y0 - 16 * Math.abs(Math.sin(Math.PI * e / 360));
+            rot = 7 * Math.sin(Math.PI * e / 360);
+            break;
+        }
+        case "water": { const s = Math.sin(2 * Math.PI * e / 900); rot = facing * (9 + 2 * s); y = y0 - 2 * s; break; }
+        case "kick": {
+            const L = (e - (leader ? 0 : 1200) + 2400) % 2400;   // since I kicked
+            if (L < 320) { const q = Math.sin(Math.PI * L / 320); x = x0 + facing * 12 * q; rot = facing * 10 * q; sy = 1 - 0.05 * q; }
+            break;
+        }
+        case "munch": { const q = Math.abs(Math.sin(e / 260)); sy = 1 - 0.05 * q; sx = 1 + 0.03 * q; break; }
+        case "bubbles": { const q = 0.5 + 0.5 * Math.sin(2 * Math.PI * e / 1500); sx = 1 + 0.06 * q; sy = 1 - 0.03 * q; break; }
         case "puddle": {
             const p = (e % 600) / 600;
             y = y0 - 34 * Math.sin(Math.PI * p);
@@ -159,7 +174,9 @@ Item {
         case "fall": case "drop": case "scatter": return "surprised";
         case "bump": return "fight";
         case "roll": case "trip": return "dizzy";
-        case "giggle": case "hop": case "puddle": return "happy";
+        case "giggle": case "hop": case "puddle": case "parade": case "kick": case "munch": return "happy";
+        case "water": return "smile";
+        case "bubbles": return Math.floor(e / 1500) % 2 ? "wee" : "smile";
         case "push": case "towerBase": return "push";
         case "stack": return stackOff > h * 1.2 ? "surprised" : "smile";
         case "ropeDrop": case "stargaze": return "up";
@@ -425,6 +442,76 @@ Item {
             font.family: Mochi.font
             font.weight: Font.DemiBold
             font.pixelSize: 16
+        }
+    }
+    Loader { // watering a flower: the can tips, drops fall
+        active: m.act === "water"
+        sourceComponent: Item {
+            Image {
+                source: MochiSaverArt.can
+                width: 52; height: 39
+                mirror: m.facing < 0
+                x: m.cx + m.facing * (m.size * 0.42) - 26
+                y: m.cy - m.h * 0.62
+                rotation: m.facing * (22 + 6 * Math.sin(2 * Math.PI * m.e / 900))
+            }
+            Repeater {
+                model: 3
+                delegate: Image {
+                    required property int index
+                    readonly property real p: ((m.e + index * 330) % 1000) / 1000
+                    source: MochiSaverArt.drop
+                    width: 6; height: 13
+                    x: m.cx + m.facing * (m.size * 0.42 + 30 + index * 5) - 3
+                    y: m.cy - m.h * 0.5 + (m.h * 0.5 - 6) * p
+                    opacity: m.t < 0.9 ? 1 - p * 0.5 : 0
+                }
+            }
+        }
+    }
+    Loader { // kick-about: the ball rolls and bounces between the two (one of the pair draws it)
+        active: m.act === "kick" && m.leader && m.partner !== null
+        sourceComponent: Image {
+            readonly property real ph: (m.e % 2400) / 2400
+            readonly property bool out: ph < 0.5
+            readonly property real u: out ? ph / 0.5 : (ph - 0.5) / 0.5
+            readonly property real ax: m.x0 + m.size * 0.45
+            readonly property real bx: m.partner ? m.partner.x0 - m.partner.size * 0.45 : ax
+            source: MochiSaverArt.ball
+            width: 40; height: 40
+            x: (out ? ax + (bx - ax) * u : bx + (ax - bx) * u) - 20
+            y: m.y0 - 40 - 70 * 4 * u * (1 - u)
+            rotation: (out ? 1 : -1) * 540 * u
+        }
+    }
+    Loader { // soap bubbles drifting up
+        active: m.act === "bubbles"
+        sourceComponent: Item {
+            Repeater {
+                model: 5
+                delegate: Image {
+                    required property int index
+                    readonly property real p: ((m.e + index * 420) % 2100) / 2100
+                    readonly property real sz: 16 + (index * 7) % 18
+                    source: MochiSaverArt.bubble
+                    width: sz; height: sz
+                    visible: m.e > index * 420
+                    x: m.cx + m.facing * (m.size * 0.4 + 60 * p) + 14 * Math.sin(p * 6 + index) - sz / 2
+                    y: m.cy - m.h * 0.45 - 170 * p - sz / 2
+                    opacity: (m.t > 0.92 ? (1 - m.t) / 0.08 : 1) * (p > 0.85 ? (1 - p) / 0.15 : 1)
+                }
+            }
+        }
+    }
+    Loader { // parade leader carries a little flag
+        active: m.act === "parade" && m.leader
+        sourceComponent: Image {
+            source: MochiSaverArt.flag
+            width: 30; height: 45
+            mirror: m.facing < 0
+            x: m.cx + m.facing * m.size * 0.3 - 15
+            y: m.cy - m.h - 38
+            rotation: m.facing * (6 * Math.sin(Math.PI * m.e / 360))
         }
     }
 }

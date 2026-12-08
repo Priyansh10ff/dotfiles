@@ -79,6 +79,8 @@ Item {
         }
         if (!clouds.length && W > 0) clouds = makeClouds(list, W, H);
         for (const c of clouds) ps.push({ x0: c.x + c.w * 0.08, x1: c.x + c.w * 0.92, y: c.y, ground: false, cloud: true, le: false, re: false });
+        if (cuteClock && clockX > 0 && !clockMoving)
+            ps.push({ x0: clockX - clockW * 0.3, x1: clockX + clockW * 0.3, y: H - clockH * 0.93, ground: false, prop: true, le: false, re: false });
         wins = list; plats = ps; walls = ws;
         revalidate();
     }
@@ -350,6 +352,24 @@ Item {
             m.queue = [{ act: "sit", dur: 1500 }];
             return true;
         },
+        water: m => {
+            const g = m.plat; if (!g.ground) return false;
+            const W = width, dir = Math.random() < 0.5 ? 1 : -1, reach = m.size * 0.42 + 34;
+            for (let tries = 0; tries < 6; tries++) {
+                const fx = clamp(m.fx + rand(-320, 320), 60 + reach, W - 60 - reach);
+                if (cuteClock && Math.abs(fx - clockX) < clockW) continue;
+                if (flowers.some(f => Math.abs(f.x - fx) < 46)) continue;
+                const sx = fx - dir * reach;
+                begin(m, walkTo(m, sx, 85));
+                m.queue = [() => { addFlower(fx); return { act: "water", x0: sx, y0: g.y, dur: 3600, facing: dir }; },
+                           { act: "giggle", dur: 1500 }];
+                return true;
+            }
+            return false;
+        },
+        bubbles: m => { begin(m, { act: "bubbles", dur: rand(5000, 7500) }); m.queue = [{ act: "sit", dur: 1400 }]; return true; },
+        ball: m => ballPair(m),
+        picnic: m => picnic(m),
         fight: m => pair(m, false),
         pillow: m => pair(m, true),
         tower: m => tower(m)
@@ -389,6 +409,107 @@ Item {
         next(a); next(b);
         return true;
     }
+    // getting to a spot on the ground: walk if already there, else jump down to it
+    function tripDur(o, x) {
+        return o.plat && o.plat.ground ? Math.max(400, Math.abs(x - o.fx) / 120 * 1000)
+                                       : Math.min(1700, 650 + Math.hypot(x - o.fx, height - o.fy) * 0.5);
+    }
+    function tripStep(o, x, d) {
+        const g = plats[0];
+        return o.plat && o.plat.ground ? { act: "walk", x1: x, y1: g.y, dur: d, plat: g }
+                                       : { act: "jump", x1: x, y1: g.y, arcH: 60, dur: d, lands: true, plat: g, arc: true };
+    }
+    function ballPair(m) {
+        const p = m.plat;
+        if (!p.ground) return false;
+        const others = mochis.filter(o => o !== m && !o.floaty && free(o) && o.plat && Math.abs(o.fx - m.fx) < 1100);
+        if (!others.length) return false;
+        const o = others.find(q => q.plat.ground) ?? others[Math.floor(Math.random() * others.length)];
+        const gap = 300 + (m.size + o.size) / 2;
+        const mid = clamp((m.fx + (o.act === "walk" ? o.pose[0] : o.fx)) / 2, p.x0 + gap / 2 + 30, p.x1 - gap / 2 - 30);
+        settle(o);
+        const a = m.fx <= o.fx ? m : o, b = a === m ? o : m;
+        const xa = mid - gap / 2, xb = mid + gap / 2;
+        const da = tripDur(a, xa), db = tripDur(b, xb), walk = Math.max(da, db);
+        const play = 2400 * Math.floor(rand(3, 6));
+        a.partner = b; b.partner = a;
+        a.queue = [tripStep(a, xa, da), { act: "look", dur: walk - da + 300, facing: 1 }, { act: "kick", x0: xa, y0: p.y, dur: play, facing: 1, leader: true }, { act: "giggle", dur: 1500 }];
+        b.queue = [tripStep(b, xb, db), { act: "look", dur: walk - db + 300, facing: -1 }, { act: "kick", x0: xb, y0: p.y, dur: play, facing: -1 }, { act: "giggle", dur: 1500 }];
+        next(a); next(b);
+        return true;
+    }
+    // a picnic on a blanket: two or three pets around a little cake
+    property var picnicSpot: null
+    function picnic(m) {
+        const p = m.plat, W = width;
+        if (!p.ground || picnicSpot) return false;
+        const others = mochis.filter(o => o !== m && !o.floaty && free(o) && o.plat && Math.abs(o.fx - m.fx) < 1100)
+            .sort((a, b) => (b.plat.ground ? 1 : 0) - (a.plat.ground ? 1 : 0)).slice(0, 2);
+        if (!others.length) return false;
+        const group = [m].concat(others);
+        let cx = clamp(m.fx, 300, W - 300);
+        if (cuteClock && Math.abs(cx - clockX) < 340) cx = clockX < W / 2 ? clockX + 360 : clockX - 360;
+        cx = clamp(cx, 300, W - 300);
+        const spots = [[cx - 115, 1], [cx + 115, -1], [cx - 235, 1]];
+        let maxWalk = 400;
+        group.forEach((o, i) => { if (o !== m) settle(o); maxWalk = Math.max(maxWalk, tripDur(o, spots[i][0])); });
+        const eat = rand(8000, 11000);
+        picnicSpot = { x: group.length > 2 ? cx - 60 : cx, w: group.length > 2 ? 520 : 360, from: clock + maxWalk - 200, until: clock + maxWalk + 600 + eat };
+        group.forEach((o, i) => {
+            const [x, f] = spots[i], d = tripDur(o, x);
+            o.queue = [tripStep(o, x, d),
+                       { act: "look", dur: maxWalk - d + 600, facing: f },
+                       { act: "munch", dur: eat, facing: f },
+                       { act: "giggle", dur: 1400 }];
+            if (o !== m) { o.partner = m; }
+        });
+        m.partner = others[0];
+        begin(m, m.queue.shift());
+        for (const o of others) next(o);
+        return true;
+    }
+    // the garden: every watered spot grows a flower that stays for the whole run
+    property var flowers: []
+    readonly property var petals: ["#ffb3a7", "#ffe8a3", "#cfe3f5", "#fffaf5", "#e9c8f0"]
+    function addFlower(x) {
+        const f = flowers.slice(-13);
+        f.push({ x: x, t0: clock + 1300, color: petals[Math.floor(Math.random() * petals.length)], tilt: rand(-6, 6) });
+        flowers = f;
+    }
+    // the quarter-hour parade: the clock rings, ground pets line up and march behind a flag
+    function parade() {
+        const g = plats[0], W = width;
+        const team = mochis.filter(o => !o.floaty && o.plat && !o.partner && o.queue.length === 0
+                                     && ["look", "sit", "walk", "nap", "stargaze", "giggle", "bubbles"].includes(o.act))
+            .sort((a, b) => (b.plat.ground ? 1 : 0) - (a.plat.ground ? 1 : 0)).slice(0, 7);
+        const others = mochis.filter(o => !team.includes(o) && !o.floaty && !o.partner && o.queue.length === 0
+                                       && ["look", "sit", "walk", "nap", "stargaze"].includes(o.act));
+        for (const o of others) { settle(o); begin(o, { act: "hop", dur: 1300 }); }
+        if (team.length < 2) { for (const o of team) { settle(o); begin(o, { act: "hop", dur: 1300 }); } return; }
+        const dir = (cuteClock ? clockX : 0) < W / 2 ? 1 : -1;
+        let total = 0;
+        for (let i = 1; i < team.length; i++) total += (team[i - 1].size + team[i].size) / 2 * 0.95 + 10;
+        const S = dir > 0 ? Math.min(W * 0.45, 80 + total + (cuteClock && clockX < W / 2 ? clockX + clockW : 0)) : Math.max(W * 0.55, W - 80 - total - (cuteClock && clockX > W / 2 ? W - clockX + clockW : 0));
+        const D = Math.max(300, dir > 0 ? W - 90 - S : S - 90);
+        const xs = [S];
+        for (let i = 1; i < team.length; i++) xs.push(xs[i - 1] - dir * ((team[i - 1].size + team[i].size) / 2 * 0.95 + 10));
+        let maxWalk = 400;
+        const trip = (o, i) => o.plat.ground ? Math.max(300, Math.abs(xs[i] - o.fx) / 150 * 1000)
+                                             : Math.min(1700, 650 + Math.hypot(xs[i] - o.fx, g.y - o.fy) * 0.5);
+        team.forEach((o, i) => { settle(o); maxWalk = Math.max(maxWalk, trip(o, i)); });
+        const march = D / 80 * 1000;
+        team.forEach((o, i) => {
+            const d = trip(o, i), onGround = o.plat.ground;
+            o.plat = g;
+            o.partner = team[0];
+            o.queue = [{ act: "look", dur: maxWalk - d + 500, facing: dir },
+                       { act: "parade", x0: xs[i], y0: g.y, x1: xs[i] + dir * D, y1: g.y, dur: march, leader: i === 0 },
+                       { act: "hop", dur: 1100 }, { act: "giggle", dur: 1400 }];
+            begin(o, onGround ? { act: "walk", x1: xs[i], y1: g.y, dur: d }
+                              : { act: "jump", x1: xs[i], y1: g.y, arcH: 60, dur: d, lands: true, plat: g, arc: true });
+        });
+        team[0].partner = team[1];
+    }
     function tower(base) {
         const p = base.plat;
         if (!p.ground || mochis.some(o => o.act === "towerBase")) return false;
@@ -424,11 +545,13 @@ Item {
     function choose(m) {
         const p = m.plat, g = p.ground;
         const w = {
-            wander: 22, look: 10, sit: 8, nap: night ? 12 : 6, jump: g ? 30 : 14,
+            wander: 22, look: 10, sit: 8, nap: night ? 12 : 6, jump: g ? 16 : 14,
             fight: night ? 3 : 8, pillow: night ? 9 : 0, chase: night ? 1 : 4, push: 6, swing: 5,
             tower: g ? 3 : 0, kite: g && !night ? 5 : 0, peek: 4, slide: g ? 0 : 6,
-            stargaze: night ? (g ? 5 : 14) : 0, puddle: raining && g ? 14 : 0
+            stargaze: night ? (g ? 5 : 14) : 0, puddle: raining && g ? 14 : 0,
+            water: g && !raining ? 10 : 0, ball: g && !night && !raining ? 9 : 0, picnic: g && !raining ? (night ? 2 : 6) : 0, bubbles: 3
         };
+        if (p.prop) for (const k in w) if (!["look", "sit", "nap", "jump", "bubbles"].includes(k)) w[k] = 0;   // on top of the clock
         if (w[m.last]) w[m.last] *= 0.25;
         for (let tries = 0; tries < 6; tries++) {
             let sum = 0;
@@ -446,7 +569,7 @@ Item {
         const x = rand(m.size, width - m.size), y = rand(m.h + 60, height - 40);
         return { act: "float", x1: x, y1: y, dur: Math.max(1500, Math.hypot(x - m.fx, y - m.fy) / 70 * 1000) };
     }
-    function platWeight(q) { return q.ground ? 0.5 : q.cloud ? 1.6 : 1.2 + (q.x1 - q.x0) / 2500; }
+    function platWeight(q) { return q.ground ? 1.6 : q.cloud ? 1.6 : 1.2 + (q.x1 - q.x0) / 2500; }
     function dropStep(m) {
         if (m.floaty) {
             const x = rand(m.size, width - m.size);
@@ -469,6 +592,8 @@ Item {
             next(m);
         }
         if (c > nextRare) rare();
+        if (picnicSpot && c > picnicSpot.until + 800) picnicSpot = null;
+        if (ringAt >= 0 && c > ringAt + 900) { ringAt = -1; parade(); }
     }
     Timer {
         interval: 100
@@ -487,6 +612,7 @@ Item {
         if (booted || width <= 0 || height <= 0) return;
         booted = true;
         try {
+            if (cuteClock) placeClock();
             readMap();
             count = crowdSize();
             const list = [];
@@ -612,11 +738,213 @@ Item {
         transform: Scale { origin.x: 17; xScale: 0.55 + 0.45 * Math.abs(Math.sin(2 * Math.PI * stage.clock / 260)) }
     }
 
-    // ---- clock pill: a different corner every minute ----
+    // ---- the garden (behind the pets) ----
+    Repeater {
+        model: stage.flowers
+        delegate: Item {
+            required property var modelData
+            readonly property real age: stage.clock - modelData.t0
+            z: 6
+            x: modelData.x - 21
+            y: stage.height - 63
+            width: 42; height: 63
+            visible: age > -900
+            Image { // the sprout pops up first
+                anchors.fill: parent
+                source: MochiSaverArt.sprout
+                sourceSize: Qt.size(84, 126)
+                visible: parent.age < 0
+                transformOrigin: Item.Bottom
+                scale: Math.min(1, (parent.age + 900) / 400)
+            }
+            Image {
+                anchors.fill: parent
+                source: MochiSaverArt.flower(modelData.color)
+                sourceSize: Qt.size(84, 126)
+                visible: parent.age >= 0
+                transformOrigin: Item.Bottom
+                scale: Math.min(1, 0.35 + 0.65 * stage.smoothT(parent.age / 1600))
+                rotation: modelData.tilt + 4 * Math.sin(stage.clock / 1300 + modelData.x)
+            }
+        }
+    }
+    function smoothT(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
+
+    // ---- picnic blanket and cake ----
+    Item {
+        z: 7
+        visible: stage.picnicSpot !== null && stage.clock > stage.picnicSpot.from
+        readonly property real fade: !stage.picnicSpot ? 0 : Math.min(1, (stage.clock - stage.picnicSpot.from) / 400, (stage.picnicSpot.until + 700 - stage.clock) / 400)
+        opacity: Math.max(0, fade)
+        Image {
+            source: MochiSaverArt.blanket
+            width: stage.picnicSpot ? stage.picnicSpot.w : 360; height: width * 50 / 320
+            x: (stage.picnicSpot ? stage.picnicSpot.x : 0) - width / 2
+            y: stage.height - height + 6
+        }
+        Image {
+            source: MochiSaverArt.cake
+            width: 50; height: 50
+            x: (stage.picnicSpot ? stage.picnicSpot.x + (stage.picnicSpot.w > 400 ? 60 : 0) : 0) - 25
+            y: stage.height - 58
+        }
+    }
+
+    // ---- the clock mochi: an alarm clock standing on the ground, showing the real time.
+    // It rings every quarter hour (and once soon after the saver starts): it shakes, notes
+    // fly, and the pets on the ground line up for a little parade. Then it hops somewhere new.
+    readonly property bool cuteClock: MochiConfig.saverClock && MochiConfig.saverClockStyle === "cute"
+    readonly property real clockW: 128
+    readonly property real clockH: clockW * 1.1
+    property real clockX: -1
+    property real clockFrom: 0
+    property real clockMoveT0: -1e9
+    readonly property real clockMoveDur: 2400
+    readonly property bool clockMoving: clock < clockMoveT0 + clockMoveDur
+    property real ringT0: -1e9
+    property real ringAt: -1
+    readonly property bool ringing: clock < ringT0 + 3600
+    property date now: new Date()
+    function ring() {
+        if (!cuteClock || !booted || MochiSaverState.leaving) return;
+        ringT0 = clock;
+        ringAt = clock;
+        clockHopAfter.restart();
+    }
+    function placeClock() {
+        const W = width;
+        clockX = Math.random() < 0.5 ? 150 : W - 150;
+    }
+    Timer {
+        id: clockHopAfter
+        interval: 9000
+        onTriggered: {
+            const W = stage.width;
+            let x = stage.clockX;
+            for (let i = 0; i < 6 && Math.abs(x - stage.clockX) < 400; i++) x = stage.rand(140, W - 140);
+            stage.clockFrom = stage.clockX;
+            stage.clockX = x;
+            stage.clockMoveT0 = stage.clock;
+            stage.readMap();
+            clockSettle.restart();
+        }
+    }
+    Timer { id: clockSettle; interval: stage.clockMoveDur + 100; onTriggered: stage.readMap() }
+    Timer {
+        interval: 1000; repeat: true; running: stage.cuteClock && stage.booted
+        property int lastRing: -1
+        onTriggered: {
+            stage.now = new Date();
+            const mm = stage.now.getMinutes(), key = stage.now.getHours() * 60 + mm;
+            if (mm % 15 === 0 && key !== lastRing && stage.clock > 8000) { lastRing = key; stage.ring(); }
+            else if (stage.firstRing > 0 && stage.clock > stage.firstRing) { stage.firstRing = -1; stage.ring(); }
+        }
+    }
+    property real firstRing: 30000
+    Connections {
+        target: MochiSaverState
+        function onRingRequested() { stage.ring(); }
+    }
+    Item {
+        id: clockMochi
+        z: 9
+        visible: stage.cuteClock && stage.clockX > 0
+        opacity: MochiSaverState.leaving ? 0 : (stage.booted ? 1 : 0)
+        Behavior on opacity { NumberAnimation { duration: 300 } }
+        readonly property real u: stage.clockMoving ? stage.smoothT((stage.clock - stage.clockMoveT0) / stage.clockMoveDur) : 1
+        readonly property real cx: stage.clockMoving ? stage.clockFrom + (stage.clockX - stage.clockFrom) * u : stage.clockX
+        readonly property real hopY: stage.clockMoving ? 46 * Math.abs(Math.sin(Math.PI * u * 5)) : 0
+        x: cx - stage.clockW / 2
+        y: stage.height - stage.clockH - hopY
+        width: stage.clockW
+        height: stage.clockH
+        readonly property string mood: stage.ringing ? "ring" : stage.night ? "sleep" : "awake"
+        property var cache: ({})
+        function src(k) { const key = k + mood; return cache[key] ?? (cache[key] = MochiSaverArt.alarm(k, mood)); }
+        transform: Rotation {
+            origin.x: stage.clockW / 2; origin.y: stage.clockH
+            angle: stage.ringing ? 7 * Math.sin((stage.clock - stage.ringT0) / 45) * Math.min(1, (stage.ringT0 + 3600 - stage.clock) / 600)
+                 : stage.clockMoving ? 8 * Math.sin(Math.PI * clockMochi.u * 5) : 0
+        }
+        Repeater {
+            model: 3
+            delegate: Image {
+                required property int index
+                anchors.fill: parent
+                visible: stage.boil === index
+                source: clockMochi.src(index)
+                sourceSize: Qt.size(stage.clockW * 2, stage.clockH * 2)
+            }
+        }
+        // hands (dial centre at 100,112 of the 200x220 art)
+        Item {
+            x: stage.clockW * 0.5; y: stage.clockH * 112 / 220
+            Rectangle { // hour
+                width: 7; height: stage.clockW * 0.2; radius: 3.5; color: MochiSaverArt.ink
+                x: -width / 2; y: -height + 3
+                transformOrigin: Item.Bottom
+                rotation: (stage.now.getHours() % 12) * 30 + stage.now.getMinutes() * 0.5
+            }
+            Rectangle { // minute
+                width: 5; height: stage.clockW * 0.3; radius: 2.5; color: MochiSaverArt.ink
+                x: -width / 2; y: -height + 2.5
+                transformOrigin: Item.Bottom
+                rotation: stage.now.getMinutes() * 6 + stage.now.getSeconds() * 0.1
+            }
+            Rectangle { // second
+                width: 2.5; height: stage.clockW * 0.3; radius: 1.25; color: "#e07a6a"
+                x: -width / 2; y: -height + 1
+                transformOrigin: Item.Bottom
+                rotation: stage.now.getSeconds() * 6
+            }
+            Rectangle { width: 10; height: 10; radius: 5; x: -5; y: -5; color: MochiSaverArt.ink }
+        }
+        // "ring!" and little notes while it rings
+        Text {
+            visible: stage.ringing
+            text: "ring!"
+            x: stage.clockW * 0.5 - width / 2
+            y: -34 - 6 * Math.abs(Math.sin((stage.clock - stage.ringT0) / 120))
+            color: MochiSaverArt.ink
+            font.family: Mochi.font; font.weight: Font.Bold; font.pixelSize: 22
+        }
+        Repeater {
+            model: 3
+            delegate: Image {
+                required property int index
+                readonly property real p: (((stage.clock - stage.ringT0) + index * 600) % 1800) / 1800
+                visible: stage.ringing
+                source: MochiSaverArt.note
+                width: 20; height: 24
+                x: stage.clockW * (index === 1 ? 0.95 : index === 2 ? -0.1 : 0.8) + 30 * p * (index === 2 ? -1 : 1)
+                y: stage.clockH * 0.2 - 90 * p
+                opacity: 1 - p
+                rotation: 15 * Math.sin(p * 6)
+            }
+        }
+        // the time, also in words-free digits, on a little tag beside it
+        Rectangle {
+            readonly property bool onLeft: stage.clockX > stage.width / 2
+            x: onLeft ? -width - 10 : stage.clockW + 10
+            y: stage.clockH * 0.42
+            width: tag.implicitWidth + 24; height: 32; radius: 16
+            color: Mochi.butter
+            border.color: Mochi.ink; border.width: 3
+            Text {
+                id: tag
+                anchors.centerIn: parent
+                text: { const d = stage.now; return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "am" : "pm"}`; }
+                color: Mochi.ink
+                font.family: Mochi.font; font.weight: Font.DemiBold; font.pixelSize: 16
+            }
+        }
+    }
+
+    // ---- clock pill (clockStyle "pill"): a different corner every minute ----
     Rectangle {
         id: pill
         z: 70
-        visible: MochiConfig.saverClock
+        visible: MochiConfig.saverClock && !stage.cuteClock
         property int corner: Math.floor(Math.random() * 4)
         property string time: ""
         function refresh() {
