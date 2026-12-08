@@ -53,7 +53,7 @@ mochiBind("dashboard", hl.dsp.global("quickshell:mochiDashboardToggle"), "Mochi:
 mochiBind("saverPreview", hl.dsp.global("quickshell:mochiSaverToggle"), "Mochi: screensaver preview")
 -- Mochi OS #23: X-ray, hold to show what windows run and where they connect (Super+X is end-4's
 -- text editor). The global dispatcher sends press and release, the shell opens/closes on them.
-hl.bind("SUPER + ALT + X", hl.dsp.global("quickshell:mochiXray"), { description = "Mochi: X-ray (hold)" })
+hl.bind("SUPER + ALT + X", hl.dsp.global("quickshell:mochiXray"), { description = "Mochi: X-ray (press; Esc closes)" })
 -- Mochi OS #26: hoodie mode, the lab workspace (Super+Shift+H was free)
 mochiBind("hoodie", hl.dsp.global("quickshell:mochiHoodie"), "Mochi: hoodie lab workspace")
 mochiBind("throw", hl.dsp.global("quickshell:mochiThrow"), "Mochi: throw this app to a friend")

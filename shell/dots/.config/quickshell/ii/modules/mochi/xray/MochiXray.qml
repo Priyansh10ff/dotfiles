@@ -23,11 +23,17 @@ Scope {
                 screen: modelData
                 WlrLayershell.namespace: "mochi-xray"
                 WlrLayershell.layer: WlrLayer.Overlay
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+                // takes the keyboard while open so Esc can close it (one press opens, Esc closes)
+                WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
                 exclusionMode: ExclusionMode.Ignore
                 anchors { top: true; bottom: true; left: true; right: true }
                 color: "transparent"
                 mask: Region {}
+                Item {
+                    anchors.fill: parent
+                    focus: true
+                    Keys.onEscapePressed: MochiXrayState.hide()
+                }
 
                 readonly property real u: Math.min(width / 2048, height / 1280) * 1.0  // 1 at his 2048x1280 logical
                 readonly property var mon: HyprlandData.monitors.find(m => m.name === modelData.name) ?? null
@@ -243,8 +249,8 @@ Scope {
                         id: chipText
                         anchors.centerIn: parent
                         text: MochiXrayState.helperFailed ? "x-ray helper stopped · outlines only"
-                            : win.wins.length === 0 ? "no windows here · hold super + alt + x"
-                            : "hold super + alt + x · release and the desktop is back to normal"
+                            : win.wins.length === 0 ? "no windows here · esc to close"
+                            : "esc or super + alt + x and the desktop is back to normal"
                         color: Mochi.paper; font.family: Mochi.font; font.pixelSize: 15 * win.u; font.weight: Font.Medium
                     }
                 }

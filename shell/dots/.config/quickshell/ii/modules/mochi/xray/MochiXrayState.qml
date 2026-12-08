@@ -7,7 +7,7 @@ import Quickshell.Hyprland
 import qs.services
 import qs.modules.mochi
 
-// MOCHI-OS #23 X-ray: hold Super+Alt+X (press opens, release closes), or
+// MOCHI-OS #23 X-ray: Super+Alt+X opens it, Esc or the same keys close it, or
 // `qs ipc -c ii call mochiXray toggle`. While open, ~/.local/bin/mochi-xray prints one JSON
 // line a second (window memory + process trees, network destinations); it is not running at
 // all while closed. A helper crash just leaves the outlines without wires.
@@ -27,13 +27,13 @@ Singleton {
         safety.restart();
         return "open";
     }
-    function hide(): string { open = false; safety.stop(); safety.interval = 120000; return "closed"; }
+    function hide(): string { open = false; safety.stop(); safety.interval = 600000; return "closed"; }
     // from a button (trap/sense cards): open for a few seconds, no key to hold
     function peek(sec) { const r = show(); if (open) { safety.interval = sec * 1000; safety.restart(); } return r; }
     function toggle(): string { return open ? hide() : show(); }
 
-    // a key release can get lost (e.g. focus change mid-hold): never stay open forever
-    Timer { id: safety; interval: 120000; onTriggered: { root.hide(); interval = 120000; } }
+    // never stay open forever if it's forgotten (10 min)
+    Timer { id: safety; interval: 600000; onTriggered: { root.hide(); interval = 600000; } }
     Connections {
         target: MochiConfig
         function onLockedChanged() { if (MochiConfig.locked) root.hide(); }
@@ -52,9 +52,8 @@ Singleton {
 
     GlobalShortcut {
         name: "mochiXray"
-        description: "Mochi X-ray: hold to see what windows run and where they connect (Super+Alt+X)"
-        onPressed: root.show()
-        onReleased: root.hide()
+        description: "Mochi X-ray: press to see what windows run and where they connect; Esc or press again to close (Super+Alt+X)"
+        onPressed: root.toggle()
     }
     IpcHandler {
         target: "mochiXray"

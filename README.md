@@ -76,7 +76,7 @@ Defensive and learning tools, all in one Mochi panel (dashboard home, the launch
 |---|---|
 | **Grows up** | Ages from your install date and earns hats from real milestones. Includes a wardrobe and a memory book. |
 | **Sudo crown** | A gold crown and gold window border while anything runs as root. |
-| **X-ray** (hold Super+Alt+X) | Shows each window's processes, memory and network connections, and flags the unexpected ones. |
+| **X-ray** (Super+Alt+X, Esc closes) | Shows each window's processes, memory and network connections, and flags the unexpected ones. |
 | **Trap** | Bait files and a fake door on port 2222. Anything that touches them raises an alert you can freeze. |
 | **Sixth sense** | Learns which programs read your secrets, then holds a newcomer until you answer. |
 | **Bubbles** | Runs an app sealed off (its own home, no network). You poke holes on purpose. |
@@ -151,7 +151,7 @@ Run them as `sudo bash ~/dotfiles/scripts/<script>`, then reboot for the boot an
 | <kbd>Super</kbd> + <kbd>H</kbd> | Dashboard |
 | <kbd>Super</kbd> + <kbd>V</kbd> / <kbd>.</kbd> | Clipboard / emoji |
 | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Camera screenshot |
-| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> (hold) | X-ray |
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>X</kbd> | X-ray (Esc or the same keys close it) |
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Throw this window's app to a friend |
 | <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd> | Hoodie mode |
 | <kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>M</kbd> | Screensaver preview |
