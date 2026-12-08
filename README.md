@@ -212,8 +212,7 @@ State lives in `~/.local/state/mochi/`.
 | `system/` | rEFInd, SDDM and Plymouth themes, the `mochid` root helper, zram and reflector configs |
 | `hosts/rog-arch/` | rEFInd config and udev GPU rules for this laptop |
 | `packages/` | `pacman.txt` and `aur.txt` |
-| `docs/` | Design boards (`mochi-kit/`), screenshots and the logo |
-| `MOCHI*.md` | Design spec, build briefs and progress log |
+| `docs/` | Screenshots and the logo |
 
 ## Credits
 

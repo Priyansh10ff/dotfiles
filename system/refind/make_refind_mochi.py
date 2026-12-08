@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Generate the Mochi rEFInd theme (docs/mochi-kit K09) for rog-arch.
+"""Generate the Mochi rEFInd theme for rog-arch.
 
 Usage:  python make_refind_mochi.py [--preview]
 Output: ~/dotfiles/system/refind/theme-mochi/*.png
         (installed to /boot/efi/EFI/refind/themes/mochi/ by scripts/mochi-root.sh)
 Needs:  python-pillow, Fredoka (home/mochi), refind (for the real OS logos)
-
-The "void" theme (make_refind_theme.py, theme/) is kept as it is.
 
 How rEFInd draws a big tile: the selection image (9/8 of big_icon_size) is drawn first,
 then the OS icon on top, centred. So the icon is a card with a transparent inside:

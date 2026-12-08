@@ -5,7 +5,7 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1.25 })
 -- X11 apps render at 1x instead of being upscaled (blurry); end-4 sets it too, kept here on purpose.
 hl.config({ xwayland = { force_zero_scaling = true } })
 
--- Title bars (hyprbars), Mochi style (docs/mochi-kit K11):
+-- Title bars (hyprbars), Mochi style:
 -- paper bar inside the ink border, Fredoka title on the left,
 -- plain circles (left to right: minimize butter, maximize mint, close peach), icons show on hover.
 if hl.plugin and hl.plugin.hyprbars then
