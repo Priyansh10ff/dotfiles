@@ -1,0 +1,36 @@
+# /etc/mochid/watch.conf, written by scripts/mochi-os-root.sh from system/mochid/watch.conf.in.
+# Root-owned. mochid ignores anything outside the owner's home. Edit this template and
+# re-run the root script to change it.
+owner @USER@
+
+# Trap mochi (#27): bait files, open notifications only
+trap @HOME@/Documents/passwords.txt
+trap @HOME@/wallet-backup.dat
+trap @HOME@/.aws/credentials.bak
+
+# Sixth sense (#32): secrets only; opens by your processes can be held
+sense-tree @HOME@/.ssh
+sense-tree @HOME@/.gnupg
+sense-tree @HOME@/.aws
+sense-tree @HOME@/.config/gh
+sense-tree @HOME@/.local/share/keyrings
+sense-glob @HOME@/.mozilla/firefox/*/logins.json
+sense-glob @HOME@/.mozilla/firefox/*/key4.db
+sense-glob @HOME@/.mozilla/firefox/*/cookies.sqlite
+sense-glob @HOME@/.config/google-chrome/*/Login Data
+sense-glob @HOME@/.config/google-chrome/*/Cookies
+sense-glob @HOME@/.config/BraveSoftware/Brave-Browser/*/Login Data
+sense-glob @HOME@/.config/BraveSoftware/Brave-Browser/*/Cookies
+sense-glob @HOME@/.config/chromium/*/Login Data
+sense-glob @HOME@/.config/chromium/*/Cookies
+sense-glob @HOME@/.config/google-chrome/*/Network/Cookies
+sense-glob @HOME@/.var/app/*/config/*/*/Login Data
+sense-glob @HOME@/.var/app/*/config/*/*/Network/Cookies
+sense-glob @HOME@/.var/app/*/config/*/*/*/Login Data
+sense-glob @HOME@/.var/app/*/config/*/*/*/Network/Cookies
+sense-glob @HOME@/.var/app/*/.mozilla/firefox/*/logins.json
+sense-glob @HOME@/.var/app/*/.mozilla/firefox/*/key4.db
+sense-glob @HOME@/.var/app/*/.librewolf/*/logins.json
+sense-glob @HOME@/.var/app/*/.waterfox/*/logins.json
+sense-glob @HOME@/Projects/**/.env
+sense-glob @HOME@/dotfiles/**/.env

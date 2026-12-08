@@ -1,0 +1,35 @@
+[Unit]
+Description=Mochi OS helper: reports opens of bait and secret files (MOCHI-OS-2)
+Documentation=file:///usr/local/lib/mochid/mochid.py
+Requires=mochid.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/mochid/mochid.py
+Restart=on-failure
+RestartSec=3
+# fanotify needs CAP_SYS_ADMIN; reaching into ~/.ssh (0700) needs DAC_READ_SEARCH;
+# naming the process (/proc/PID/exe) needs SYS_PTRACE. Nothing else.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

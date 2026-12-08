@@ -1,0 +1,12 @@
+[Unit]
+Description=Mochi OS helper socket (MOCHI-OS-2)
+
+[Socket]
+ListenStream=/run/mochid.sock
+SocketUser=root
+SocketGroup=@GROUP@
+SocketMode=0660
+Accept=no
+
+[Install]
+WantedBy=sockets.target
