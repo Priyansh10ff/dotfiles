@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""mochi-link: talk to mochi-linkd from a terminal (MOCHI-OS batch 3).
+
+  mochi-link status                          friends, who's online, permissions
+  mochi-link add                             "add a friend": show a code (3 minutes, one try)
+  mochi-link join <nearby key | host:port> <code>
+  mochi-link perm <friend> <visits|files|windows|gpu> <ask|always|never>
+  mochi-link remove <friend>
+  mochi-link visit <friend>                  send your mochi over (wave / play / nap / note in the UI)
+  mochi-link send <file...> --to <friend>    = mochi-send
+  mochi-link throw [--to <friend>] [--yes] <app id | command...>   = mochi-throw
+  mochi-link run --on <friend> [--image <name>] <command...>       = mochi run
+  mochi-link off | on                        the global link switch
+Add --test (first) to talk to the loopback "test friend" instead.
+<friend> is a name (or the start of one) or a key prefix.
+"""
+import json
+import os
+import shlex
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+TEST = len(sys.argv) > 1 and sys.argv[1] == "--test"
+ARGS = sys.argv[2:] if TEST else sys.argv[1:]
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "mochi")
+SOCK = os.path.join(RUN, "link-test.sock" if TEST else "link.sock")
+UPLOAD_LIMIT = 1024 ** 3
+
+
+class Api:
+    def __init__(self):
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self.s.connect(SOCK)
+        except OSError:
+            sys.exit("the link isn't running (systemctl --user start mochi-linkd)")
+        self.f = self.s.makefile("r")
+        self.state = self.next(lambda m: m.get("t") == "state")
+
+    def send(self, obj):
+        self.s.sendall((json.dumps(obj) + "\n").encode())
+
+    def next(self, pred=lambda m: True, timeout=None):
+        self.s.settimeout(timeout)
+        while True:
+            line = self.f.readline()
+            if not line:
+                sys.exit("the link stopped")
+            m = json.loads(line)
+            if m.get("t") == "state":
+                self.state = m
+            if pred(m):
+                return m
+
+    def call(self, obj, on_event=None, timeout=None):
+        req = f"r{time.time_ns()}"
+        self.send({**obj, "req": req})
+        while True:
+            m = self.next(timeout=timeout)
+            if m.get("req") != req:
+                continue
+            if m.get("t") == "reply":
+                if m.get("ok") is False:
+                    sys.exit(m.get("error") or "failed")
+                return m
+            if on_event:
+                on_event(m)
+
+
+def friend(api, who):
+    fr = api.state.get("friends", [])
+    who_l = who.lower()
+    hits = [f for f in fr if f["fp"].startswith(who_l)] or [f for f in fr if f["name"].lower() == who_l] \
+        or [f for f in fr if f["name"].lower().startswith(who_l)]
+    if len(hits) != 1:
+        names = ", ".join(f["name"] for f in fr) or "none yet (mochi-link add)"
+        sys.exit(f"no single friend called {who!r}. friends: {names}")
+    return hits[0]
+
+
+def opt(args, name):
+    if name in args:
+        i = args.index(name)
+        if i + 1 < len(args):
+            v = args[i + 1]
+            del args[i:i + 2]
+            return v
+    return None
+
+
+def human(n):
+    for u in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or u == "GB":
+            return f"{n:.0f} {u}" if u == "bytes" else f"{n:.1f} {u}"
+        n /= 1024
+
+
+def cmd_status(api):
+    st = api.state
+    me = st["me"]
+    print(f"{me['name']} ({me['fp'][:12]}){' · test friend' if me.get('test') else ''}"
+          f"{' · LINK OFF' if st['off'] else ''}")
+    if not st.get("firewall"):
+        print("  friends can't reach this laptop yet (firewall): sudo bash ~/dotfiles/scripts/mochi-os-root.sh")
+    for f in st["friends"]:
+        p = f["perms"]
+        print(f"  {'●' if f['online'] else '○'} {f['name']:<16} visits {p['visits']:<6} files {p['files']:<6} "
+              f"windows {p['windows']:<6} gpu {p['gpu']}")
+    for n in st.get("nearby", []):
+        print(f"  ? a mochi laptop nearby{' (adding a friend)' if n['pairing'] else ''}: {n['key']}")
+    if st.get("pairing"):
+        print(f"  add-a-friend code: {st['pairing']['code']}")
+
+
+def cmd_send(api, args):
+    to = opt(args, "--to")
+    if not to or not args:
+        sys.exit("usage: mochi-send <file...> --to <friend>")
+    f = friend(api, to)
+    paths = [os.path.abspath(p) for p in args]
+    total = sum(os.path.getsize(p) for p in paths)
+    print(f"sending {len(paths)} file{'s' * (len(paths) != 1)} ({human(total)}) to {f['name']}; they get asked first")
+
+    def ev(m):
+        if m.get("t") == "progress":
+            print(f"\r  {m['state']} {100 * m['done'] // max(1, m['total']):3d}%", end="", flush=True)
+    r = api.call({"t": "send", "fp": f["fp"], "paths": paths}, ev)
+    print(f"\ndone: {', '.join(r['sent'])} (checksums matched)")
+
+
+def cmd_throw(api, args):
+    to, yes = opt(args, "--to"), "--yes" in args
+    args = [a for a in args if a != "--yes"]
+    if not args:
+        sys.exit("usage: mochi-throw [--to <friend>] [--yes] <app id | command...>")
+    online = [f for f in api.state["friends"] if f["online"]]
+    f = friend(api, to) if to else (online[0] if len(online) == 1 else None)
+    if not f:
+        sys.exit("more than one friend (or none) online: add --to <friend>")
+    cmd, title = args, os.path.basename(args[0])
+    if len(args) == 1 and "/" not in args[0]:
+        d = find_desktop(args[0])
+        if d:
+            cmd, title = desktop_exec(d)
+    print(f"{f['name']} will see {title} and can click and type in it, so they can do whatever {title} can do.\n"
+          "only this window is shared, never your screen. it runs on this laptop; cut the tether to close it.\n"
+          "fine for normal apps on the same wi-fi; games and video will lag.")
+    if not yes:
+        if input("throw it? [y/N] ").strip().lower() not in ("y", "yes"):
+            sys.exit("not thrown")
+    r = api.call({"t": "throw", "fp": f["fp"], "cmd": cmd, "title": title})
+    print(f"live at {f['name']}'s (session {r['sid']}). cut the tether from the friends tab, or mochi-link cut {r['sid']}")
+
+
+def find_desktop(app_id):
+    dirs = [os.path.expanduser("~/.local/share/applications"), "/usr/share/applications",
+            "/var/lib/flatpak/exports/share/applications"]
+    for d in dirs:
+        for cand in (app_id, app_id + ".desktop"):
+            p = os.path.join(d, cand)
+            if os.path.isfile(p) and p.endswith(".desktop"):
+                return p
+    return None
+
+
+def desktop_exec(path):
+    exec_line, name = "", ""
+    with open(path, errors="replace") as f:
+        sec = ""
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                sec = line
+            elif sec == "[Desktop Entry]" and line.startswith("Exec=") and not exec_line:
+                exec_line = line[5:]
+            elif sec == "[Desktop Entry]" and line.startswith("Name=") and not name:
+                name = line[5:]
+    args = [a for a in shlex.split(exec_line) if not (a.startswith("%") and len(a) == 2)]
+    return args, name or os.path.basename(path)[:-8]
+
+
+# ------------------------------------------------------------------ mochi run
+def project_files(root):
+    """the folder's files, respecting .gitignore when it's a git checkout"""
+    try:
+        out = subprocess.run(["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                             capture_output=True, check=True).stdout
+        files = [p for p in out.decode(errors="surrogateescape").split("\0") if p]
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        files = []
+        for d, dirs, names in os.walk(root):
+            dirs[:] = [x for x in dirs if x not in (".git", "out", "__pycache__", "node_modules", ".venv")]
+            files += [os.path.relpath(os.path.join(d, n), root) for n in names]
+    return [p for p in files if not p.startswith("out/") and os.path.isfile(os.path.join(root, p))
+            and not os.path.islink(os.path.join(root, p))]
+
+
+def cmd_run(api, args):
+    on, image = opt(args, "--on"), opt(args, "--image")
+    if args[:1] == ["--"]:
+        args = args[1:]
+    if not on or not args:
+        sys.exit("usage: mochi run --on <friend> [--image <name>] <command...>")
+    f = friend(api, on)
+    root = os.getcwd()
+    files = project_files(root)
+    total = sum(os.path.getsize(os.path.join(root, p)) for p in files)
+    if total > UPLOAD_LIMIT:
+        sys.exit(f"this folder is {human(total)}; the limit is 1 GB (add big files to .gitignore)")
+    cmd = " ".join(shlex.quote(a) for a in args) if len(args) > 1 else args[0]
+    work = tempfile.mkdtemp(prefix="mochi-run-", dir=os.path.join(os.path.expanduser("~/.cache")))
+    tarp, resp = os.path.join(work, "in.tar"), os.path.join(work, "out.tar")
+    with tarfile.open(tarp, "w") as t:
+        for p in files:
+            t.add(os.path.join(root, p), arcname=p, recursive=False)
+    print(f"\033[2msending job to {f['name']} ({len(files)} files, {human(total)})…\033[0m", flush=True)
+    t0 = time.time()
+    req_holder = {}
+
+    def on_int(*_):
+        if req_holder.get("req"):
+            api.send({"t": "job_cancel", "job": req_holder["req"]})
+            print("\n\033[2mstopping the job…\033[0m", flush=True)
+    signal.signal(signal.SIGINT, on_int)
+
+    def ev(m):
+        if m.get("t") == "job":
+            req_holder["req"] = m["req"]
+            phase = {"asking": f"waiting for {f['name']} to say yes…", "sending": "uploading…",
+                     "running": f"running on {f['name']}'s laptop"}[m["phase"]]
+            print(f"\033[2m{phase}\033[0m", flush=True)
+        elif m.get("t") == "job_out":
+            sys.stdout.write(m["text"])
+            sys.stdout.flush()
+    try:
+        r = api.call({"t": "job", "fp": f["fp"], "image": image, "cmd": cmd, "tar": tarp, "result": resp}, ev)
+        took = int(time.time() - t0)
+        if r.get("results"):
+            os.makedirs(os.path.join(root, "out"), exist_ok=True)
+            with tarfile.open(resp) as t:
+                members = [m for m in t.getmembers() if m.name == "out" or m.name.startswith("out/")]
+                t.extractall(root, members=members, filter="data")
+        stopped = f" (stopped: {r['stopped']})" if r.get("stopped") else ""
+        print(f"\033[2mdone in {took // 60}m {took % 60}s · exit {r.get('code')}{stopped}"
+              f"{' · results in ./out' if r.get('results') else ''}{(' · ' + r['why']) if r.get('why') else ''}\033[0m")
+        return 0 if r.get("code") == 0 else 1
+    finally:
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main():
+    me = os.path.basename(sys.argv[0])
+    args = list(ARGS)
+    if me == "mochi-send":
+        args = ["send"] + args
+    elif me == "mochi-throw":
+        args = ["throw"] + args
+    elif me == "mochi":
+        if args[:1] != ["run"]:
+            sys.exit("usage: mochi run --on <friend> [--image <name>] <command...>")
+    if not args:
+        sys.exit(__doc__)
+    api = Api()
+    c, rest = args[0], args[1:]
+    if c == "status":
+        cmd_status(api)
+    elif c == "add":
+        r = api.call({"t": "pair_host"})
+        print(f"code: {r['code']}  (type it on the other laptop within 3 minutes; one try)", flush=True)
+        api.send({"t": "hello", "answers": False})
+        m = api.next(lambda m: m.get("t") in ("paired", "pair_failed"), timeout=185)
+        print(f"added {m['name']}" if m["t"] == "paired" else f"didn't work: {m['why']}")
+    elif c == "join" and len(rest) == 2:
+        r = api.call({"t": "pair_join", "target": rest[0], "code": rest[1]})
+        print(f"added {r['name']}")
+    elif c == "perm" and len(rest) == 3:
+        f = friend(api, rest[0])
+        r = api.call({"t": "perm", "fp": f["fp"], "cap": rest[1], "value": rest[2]})
+        print(f"{f['name']}: {rest[1]} = {r['value']}")
+    elif c == "remove" and len(rest) == 1:
+        api.send({"t": "remove", "fp": friend(api, rest[0])["fp"]})
+    elif c == "visit" and len(rest) == 1:
+        f = friend(api, rest[0])
+        api.call({"t": "visit", "fp": f["fp"]})
+        print(f"your mochi is at {f['name']}'s")
+    elif c in ("visit-act", "host-act") and rest:
+        if c == "visit-act":
+            api.send({"t": "visit_act", "a": rest[0], **({"note": {"text": " ".join(rest[1:])}} if rest[0] == "note" else {})})
+        else:
+            api.send({"t": "host_act", "fp": friend(api, rest[1])["fp"], "a": rest[0]})
+    elif c == "answer" and len(rest) == 2:
+        api.send({"t": "answer", "id": rest[0], "ok": rest[1] in ("yes", "y", "ok", "1", "true")})
+    elif c == "send":
+        cmd_send(api, rest)
+    elif c == "throw":
+        cmd_throw(api, rest)
+    elif c == "cut" and rest:
+        api.send({"t": "cut", "sid": rest[0]})
+    elif c == "run":
+        sys.exit(cmd_run(api, rest))
+    elif c in ("off", "on"):
+        api.send({"t": "off", "on": c == "off"})
+    elif c == "stop-job" and rest:
+        api.send({"t": "job_stop", "jid": rest[0]})
+    elif c == "lend" and TEST:                        # test friend only: what it lends with
+        api.send({"t": "lend_settings", "gpu": "--gpu" in rest, "images": [r for r in rest if r != "--gpu"]})
+    else:
+        sys.exit(__doc__)
+    time.sleep(0.1)
+
+
+if __name__ == "__main__":
+    main()

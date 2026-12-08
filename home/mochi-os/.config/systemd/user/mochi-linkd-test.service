@@ -1,0 +1,6 @@
+[Unit]
+Description=Mochi link loopback "test friend" (a pretend second laptop on 127.0.0.1:47801, start it by hand)
+
+[Service]
+ExecStart=%h/.local/bin/mochi-linkd --test
+Restart=no

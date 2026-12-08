@@ -1,0 +1,1343 @@
+#!/usr/bin/env python3
+"""mochi-linkd: the link between laptops (MOCHI-OS batch 3). A user service.
+
+  mochi-linkd            the real link: port 47800, ~/.local/share/mochi/link/
+  mochi-linkd --test     loopback "test friend": port 47801 on 127.0.0.1 only, its own key
+                         and folder (~/.local/share/mochi/link-test/), no mDNS
+
+Finds friends with mDNS (_mochi._tcp; the advert carries only a key hash and the port, never
+a name), talks to them over TLS 1.3 with both keys pinned (linkcore), pairs new friends with a
+SPAKE2 code. Carries four things, each behind a per-friend permission (ask / always / never):
+visits (#3), files (#13), live windows (#22, waypipe), gpu jobs (#24, podman; ask at most).
+Nothing incoming runs, opens or saves unless that permission allows it; with "ask" and no Mochi
+shell connected to answer, the answer is no.
+
+Local API: unix socket $XDG_RUNTIME_DIR/mochi/link.sock (mode 600), JSON lines.
+Relays: every outgoing connection goes through dial(); a relay is one more address source there.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+import linkcore as L  # noqa: E402
+
+L.ensure_venv()
+
+import asyncio  # noqa: E402
+import hashlib  # noqa: E402
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import json  # noqa: E402
+import pwd  # noqa: E402
+import re  # noqa: E402
+import secrets  # noqa: E402
+import shutil  # noqa: E402
+import signal  # noqa: E402
+import socket  # noqa: E402
+import subprocess  # noqa: E402
+import tarfile  # noqa: E402
+import time  # noqa: E402
+
+TEST = "--test" in sys.argv
+I = L.Instance(TEST)
+CHUNK = 256 * 1024
+ASK_SECONDS = 60
+VISIT_SECONDS = 600
+FILE_LIMIT = 2 * 1024 ** 3
+JOB_UPLOAD_LIMIT = 1024 ** 3
+JOB_RESULT_LIMIT = 2 * 1024 ** 3
+JOB_SECONDS = 2 * 3600
+GPU_IMAGE = "localhost/mochi-gpu:latest"
+LIVE_TAG = "mochi-live"
+XDG_RT = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def human(n):
+    for u in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or u == "GB":
+            return f"{n:.0f} {u}" if u == "bytes" else f"{n:.1f} {u}"
+        n /= 1024
+
+
+def safe_name(name):
+    """a received file's name: the last path part only, no control characters, never hidden"""
+    name = str(name).replace("\\", "/").split("/")[-1]
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()
+    name = name.lstrip(".") or "file"
+    if len(name.encode()) > 200:
+        stem, dot, ext = name.rpartition(".")
+        ext = ext[:16] if dot else ""
+        name = (stem if dot else name)[:150] + (("." + ext) if ext else "")
+    return name
+
+
+def unique_path(folder, name):
+    """never overwrite: notes.pdf, notes (2).pdf, ..."""
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem:
+        stem, ext = name, ""
+    for i in range(1, 10000):
+        cand = name if i == 1 else f"{stem} ({i}){'.' + ext if ext else ''}"
+        p = os.path.join(folder, cand)
+        if not os.path.lexists(p):
+            return p
+    raise OSError("too many files with that name")
+
+
+def bubble_module():
+    """mochi-bubble's bwrap arguments (#28), so a live window runs exactly like a bubble"""
+    path = os.path.expanduser("~/.local/bin/mochi-bubble")
+    loader = importlib.machinery.SourceFileLoader("mochi_bubble", path)
+    spec = importlib.util.spec_from_loader("mochi_bubble", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+class Daemon:
+    def __init__(self):
+        self.cert, self.key, self.pem, self.fp = L.load_identity(I.data)
+        self.friends_path = os.path.join(I.data, "friends.json")
+        self.settings_path = os.path.join(I.data, "settings.json")
+        self.friends = L.load_json(self.friends_path, {})
+        self.settings = L.load_json(self.settings_path, {})
+        self.settings.setdefault("off", False)
+        if "name" not in self.settings:
+            self.settings["name"] = "test friend" if TEST else self.default_name()
+        self.notes_path = os.path.join(I.state, "link-notes.json")
+        self.recv_path = os.path.join(I.state, "link-received.json")
+        self.notes = L.load_json(self.notes_path, [])
+        self.received = L.load_json(self.recv_path, [])
+        self.look = self.settings.get("look", {"color": "#ffb3a7", "hat": ""})
+        self.clients = {}            # writer -> {"shell": bool}
+        self.asks = {}               # id -> {future, info}
+        self.pairing = None          # {"code", "until"}
+        self.nearby = {}             # mDNS name -> {fp16, addrs, port, pairing, seen}
+        self.online = {}             # fp -> time of the last good contact
+        self.visit_out = None        # {"fp", "w", "since"}
+        self.visits_in = {}          # fp -> {"w", "since", "name"}
+        self.transfers = {}          # tid -> progress
+        self.windows = {}            # sid -> session
+        self.jobs = {}               # jid -> lender-side job
+        self.server = None
+        self.zc = None
+        self.gpu_image = ""          # "", building, ready, failed
+        self.dirty = asyncio.Event()
+
+    # ------------------------------------------------------------ basics
+    @staticmethod
+    def default_name():
+        try:
+            g = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+            return (g.split()[0] if g else pwd.getpwuid(os.getuid()).pw_name).lower()
+        except (KeyError, IndexError):
+            return "a friend"
+
+    def profile(self):
+        return {"name": self.settings["name"], "color": self.look.get("color", "#ffb3a7"),
+                "hat": self.look.get("hat", ""), "port": I.port}
+
+    def save_friends(self):
+        L.save_json(self.friends_path, self.friends)
+
+    def save_settings(self):
+        L.save_json(self.settings_path, self.settings)
+
+    def changed(self):
+        self.dirty.set()
+
+    def fname(self, fp):
+        return self.friends.get(fp, {}).get("name", "a friend")
+
+    def feature_on(self, key):
+        if L.config("link") is False:
+            return False
+        v = L.config(key)
+        return v.get("enable", True) is not False if isinstance(v, dict) else v is not False
+
+    def firewall_open(self):
+        return TEST or os.path.exists("/etc/mochid/.link-port")
+
+    def snapshot(self):
+        now = time.time()
+        fr = []
+        for fp, f in self.friends.items():
+            fr.append({"fp": fp, "name": f.get("name", ""), "color": f.get("color", "#ffb3a7"),
+                       "hat": f.get("hat", ""), "perms": f.get("perms", L.DEFAULT_PERMS),
+                       "online": now - self.online.get(fp, 0) < 150, "added": f.get("added", 0),
+                       "visiting": fp in self.visits_in})
+        known16 = {fp[:16] for fp in self.friends}
+        strangers = [{"key": k, "pairing": v.get("pairing", False)} for k, v in self.nearby.items()
+                     if v.get("fp16") not in known16 and v.get("fp16") != self.fp[:16]]
+        return {"t": "state", "me": {**self.profile(), "fp": self.fp, "test": TEST},
+                "off": self.settings["off"], "firewall": self.firewall_open(), "gpuImage": self.gpu_image,
+                "features": {k: self.feature_on(k) for k in ("visits", "portal", "liveWindow", "borrowGpu")},
+                "pairing": {"code": self.pairing["code"], "until": self.pairing["until"]} if self.pairing else None,
+                "friends": fr, "nearby": strangers,
+                "visitOut": {"fp": self.visit_out["fp"], "name": self.fname(self.visit_out["fp"]),
+                             "since": self.visit_out["since"]} if self.visit_out else None,
+                "visitors": [{"fp": fp, "name": v["name"], "since": v["since"], "until": v["until"],
+                              "color": self.friends.get(fp, {}).get("color", "#ffb3a7"),
+                              "hat": self.friends.get(fp, {}).get("hat", "")} for fp, v in self.visits_in.items()],
+                "notes": self.notes, "received": self.received[:20],
+                "transfers": list(self.transfers.values()),
+                "windows": [{k: v for k, v in s.items() if k in ("sid", "fp", "name", "title", "dir", "addrs", "started")}
+                            for s in self.windows.values()],
+                "jobs": [{k: v for k, v in j.items() if k in ("jid", "fp", "name", "cmd", "image", "started", "limit", "gpu", "state")}
+                         for j in self.jobs.values()],
+                "asks": [a["info"] for a in self.asks.values()]}
+
+    async def broadcaster(self):
+        while True:
+            await self.dirty.wait()
+            self.dirty.clear()
+            await asyncio.sleep(0.15)
+            self.emit(self.snapshot())
+
+    def emit(self, obj, only=None):
+        line = (json.dumps(obj, separators=(",", ":")) + "\n").encode()
+        for w in list(self.clients if only is None else [only]):
+            try:
+                w.write(line)
+            except Exception:
+                self.clients.pop(w, None)
+
+    # ------------------------------------------------------------ permission
+    async def permit(self, fp, cap, text, extra=None):
+        f = self.friends.get(fp)
+        if not f or self.settings["off"]:
+            return False
+        v = f.get("perms", {}).get(cap, L.DEFAULT_PERMS[cap])
+        if v == "never":
+            return False
+        if v == "always" and cap != "gpu":
+            return True
+        answerers = [w for w, c in self.clients.items() if c.get("shell") or c.get("answers")]
+        if not answerers:
+            return False                    # nobody to ask: no
+        aid = secrets.token_hex(4)
+        fut = asyncio.get_running_loop().create_future()
+        info = {"id": aid, "fp": fp, "name": self.fname(fp), "cap": cap, "text": text,
+                "deadline": time.time() + ASK_SECONDS, **(extra or {})}
+        self.asks[aid] = {"fut": fut, "info": info}
+        self.emit({"t": "ask", **info})
+        self.changed()
+        try:
+            return await asyncio.wait_for(fut, ASK_SECONDS)
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            self.asks.pop(aid, None)
+            self.changed()
+
+    def answer(self, aid, ok):
+        a = self.asks.get(aid)
+        if a and not a["fut"].done():
+            a["fut"].set_result(bool(ok))
+
+    # ------------------------------------------------------------ network: listen
+    async def start_server(self):
+        await self.stop_server()
+        if self.settings["off"]:
+            return
+        ctx = L.server_ctx(self.cert, self.key, [f["cert"] for f in self.friends.values()])
+        try:
+            self.server = await asyncio.start_server(self.on_conn, I.bind, I.port, ssl=ctx,
+                                                     ssl_handshake_timeout=8, reuse_address=True,
+                                                     limit=L.MAX_HEADER + 1024)
+            log(f"listening on {I.bind}:{I.port}")
+        except OSError as e:
+            log("can't listen:", e)
+            self.server = None
+
+    async def stop_server(self):
+        if self.server:
+            self.server.close()
+            self.server = None
+
+    async def on_conn(self, reader, writer):
+        try:
+            der = L.peer_der(writer)
+            if self.settings["off"]:
+                return L.close(writer)
+            if der is None:                                     # no certificate: pairing only
+                if not self.pairing or time.time() > self.pairing["until"]:
+                    return L.close(writer)
+                first, _ = await L.recv(reader, timeout=15)
+                if first.get("op") != "pair":
+                    return L.close(writer)
+                return await self.host_pair(reader, writer, first)
+            fp = L.key_fp(der)
+            if fp not in self.friends:                          # removed friend still in the TLS store
+                return L.close(writer)
+            first, data = await L.recv(reader, timeout=20)
+            self.online[fp] = time.time()
+            host = writer.get_extra_info("peername")[0]
+            op = first.get("op")
+            if op == "hello":
+                self.learn_friend(fp, first.get("profile"), host)
+                await L.send(writer, {"ok": True, "profile": self.profile()})
+            elif op == "visit":
+                await self.in_visit(fp, reader, writer, first)
+            elif op == "files":
+                await self.in_files(fp, reader, writer, first)
+            elif op == "window":
+                await self.in_window(fp, reader, writer, first)
+            elif op == "wstream":
+                await self.in_wstream(fp, reader, writer, first)
+            elif op == "job":
+                await self.in_job(fp, reader, writer, first)
+            elif op == "bye":
+                pass
+            self.changed()
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError, ValueError, OSError) as e:
+            log("connection ended:", type(e).__name__, str(e)[:80])
+        finally:
+            L.close(writer)
+
+    def learn_friend(self, fp, prof, host=None):
+        f = self.friends.get(fp)
+        if not f or not isinstance(prof, dict):
+            return
+        for k in ("name", "color", "hat"):
+            v = prof.get(k)
+            if isinstance(v, str) and len(v) <= 40 and (k != "color" or re.fullmatch(r"#[0-9a-fA-F]{6}", v)):
+                f[k] = v
+        port = prof.get("port")
+        if host and isinstance(port, int) and 0 < port < 65536:
+            f["addr"] = [host, port]
+        self.save_friends()
+        self.changed()
+
+    # ------------------------------------------------------------ network: dial
+    def candidates(self, fp):
+        """where a friend might be: mDNS (same Wi-Fi), the last address seen. A relay goes here."""
+        out = []
+        for v in self.nearby.values():
+            if v.get("fp16") == fp[:16]:
+                out += [(a, v["port"]) for a in v.get("addrs", [])]
+        a = self.friends.get(fp, {}).get("addr")
+        if a:
+            out.append(tuple(a))
+        seen, uniq = set(), []
+        for c in out:
+            if c not in seen:
+                seen.add(c)
+                uniq.append(c)
+        return uniq
+
+    async def dial(self, fp, op, timeout=6, **extra):
+        f = self.friends.get(fp)
+        if not f:
+            raise ValueError("not a friend")
+        if self.settings["off"]:
+            raise ValueError("the link is off")
+        ctx = L.client_ctx(self.cert, self.key, f["cert"])
+        last = "not nearby"
+        for host, port in self.candidates(fp):
+            try:
+                r, w = await asyncio.wait_for(asyncio.open_connection(host, port, ssl=ctx, server_hostname="mochi",
+                                                                      ssl_handshake_timeout=timeout,
+                                                                      limit=L.MAX_HEADER + 1024), timeout + 1)
+            except (OSError, asyncio.TimeoutError) as e:
+                last = str(e) or type(e).__name__
+                continue
+            if L.key_fp(L.peer_der(w)) != fp:                    # pinned key
+                L.close(w)
+                continue
+            self.online[fp] = time.time()
+            await L.send(w, {"op": op, **extra})
+            return r, w
+        raise ConnectionError(f"{f.get('name', 'friend')} isn't reachable ({last})")
+
+    async def presence(self):
+        """every minute: say hello to each friend we have an address for (also swaps looks)"""
+        while True:
+            if not self.settings["off"]:
+                for fp in list(self.friends):
+                    try:
+                        r, w = await self.dial(fp, "hello", timeout=3, profile=self.profile())
+                        m, _ = await L.recv(r, timeout=5)
+                        self.learn_friend(fp, m.get("profile"))
+                        L.close(w)
+                    except Exception:
+                        pass
+                self.changed()
+            await asyncio.sleep(60)
+
+    # ------------------------------------------------------------ discovery (mDNS)
+    async def start_mdns(self):
+        if TEST or self.settings["off"]:
+            return
+        from zeroconf import ServiceStateChange
+        from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
+        self.zc = AsyncZeroconf()
+        name = f"mochi-{self.fp[:12]}._mochi._tcp.local."
+        self.svc = AsyncServiceInfo("_mochi._tcp.local.", name, port=I.port, properties=self.txt(),
+                                    server=f"mochi-{self.fp[:12]}.local.",
+                                    addresses=[socket.inet_aton(a) for a in self.local_ips()])
+        try:
+            await self.zc.async_register_service(self.svc)
+        except Exception as e:
+            log("mdns register:", e)
+
+        def on_change(zeroconf, service_type, name, state_change):
+            asyncio.ensure_future(self.resolve(name, state_change == ServiceStateChange.Removed))
+        self.browser = AsyncServiceBrowser(self.zc.zeroconf, "_mochi._tcp.local.", handlers=[on_change])
+
+    def txt(self):
+        return {"v": "1", "id": self.fp[:16], "p": "1" if self.pairing else "0"}
+
+    @staticmethod
+    def local_ips():
+        out = []
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("192.0.2.1", 9))
+            out.append(s.getsockname()[0])
+            s.close()
+        except OSError:
+            pass
+        return out
+
+    async def resolve(self, name, removed):
+        from zeroconf.asyncio import AsyncServiceInfo
+        if removed:
+            self.nearby.pop(name, None)
+            return self.changed()
+        info = AsyncServiceInfo("_mochi._tcp.local.", name)
+        if not await info.async_request(self.zc.zeroconf, 3000):
+            return
+        props = {k.decode(): (v or b"").decode() for k, v in (info.properties or {}).items()}
+        self.nearby[name] = {"fp16": props.get("id", ""), "addrs": info.parsed_addresses(), "port": info.port,
+                             "pairing": props.get("p") == "1", "seen": time.time()}
+        self.changed()
+
+    async def update_mdns(self):
+        if self.zc and getattr(self, "svc", None):
+            self.svc.properties = self.txt()
+            try:
+                await self.zc.async_update_service(self.svc)
+            except Exception:
+                pass
+
+    async def stop_mdns(self):
+        if self.zc:
+            try:
+                await self.browser.async_cancel()
+                await self.zc.async_unregister_all_services()
+                await self.zc.async_close()
+            except Exception:
+                pass
+            self.zc = None
+        self.nearby = {}
+
+    # ------------------------------------------------------------ pairing
+    async def open_pairing(self):
+        self.pairing = {"code": L.new_code(), "until": time.time() + 180}
+        await self.update_mdns()
+        self.changed()
+        return self.pairing["code"]
+
+    async def close_pairing(self):
+        self.pairing = None
+        await self.update_mdns()
+        self.changed()
+
+    def add_friend(self, pem, prof, addr=None):
+        fp = L.pem_fp(pem)
+        if fp == self.fp:
+            raise ValueError("that's this laptop")
+        f = self.friends.get(fp) or {"perms": dict(L.DEFAULT_PERMS), "added": time.time()}
+        f["cert"] = pem
+        self.friends[fp] = f
+        self.learn_friend(fp, prof, addr)
+        f.setdefault("name", "a friend")
+        self.save_friends()
+        return fp
+
+    async def host_pair(self, reader, writer, first):
+        code = self.pairing["code"]
+        await self.close_pairing()                       # one try per window
+        try:
+            pem, prof = await L.pair_as_host(reader, writer, first, code, self.pem, self.profile())
+            fp = self.add_friend(pem, prof, writer.get_extra_info("peername")[0])
+            await L.send(writer, {"ok": True})
+            await self.start_server()                    # trust the new key
+            self.online[fp] = time.time()
+            self.emit({"t": "paired", "fp": fp, "name": self.fname(fp)})
+        except (ValueError, KeyError) as e:
+            self.emit({"t": "pair_failed", "why": str(e)})
+        self.changed()
+
+    async def join_pair(self, target, code):
+        """target: a nearby mDNS key, or "host:port" (the loopback test friend)"""
+        if target in self.nearby:
+            v = self.nearby[target]
+            addrs = [(a, v["port"]) for a in v["addrs"]]
+        else:
+            host, _, port = str(target).rpartition(":")
+            addrs = [(host, int(port))]
+        last = None
+        for host, port in addrs:
+            try:
+                r, w = await asyncio.wait_for(asyncio.open_connection(host, port, ssl=L.pairing_ctx(),
+                                                                      ssl_handshake_timeout=6), 7)
+            except (OSError, asyncio.TimeoutError) as e:
+                last = e
+                continue
+            try:
+                pem, prof = await L.pair_as_joiner(r, w, code, self.pem, self.profile())
+                fp = self.add_friend(pem, prof, host)
+                await self.start_server()
+                self.online[fp] = time.time()
+                self.changed()
+                return fp
+            finally:
+                L.close(w)
+        raise ConnectionError(f"couldn't reach that laptop ({last})")
+
+    # ------------------------------------------------------------ #3 visits
+    async def out_visit(self, fp):
+        if not self.feature_on("visits"):
+            raise ValueError("visits are off in config.json")
+        if self.visit_out:
+            raise ValueError("your mochi is already out visiting")
+        r, w = await self.dial(fp, "visit", profile=self.profile())
+        m, _ = await L.recv(r, timeout=ASK_SECONDS + 15)
+        if not m.get("ok"):
+            L.close(w)
+            raise ValueError(m.get("why") or f"{self.fname(fp)} said not now")
+        self.visit_out = {"fp": fp, "w": w, "since": time.time()}
+        self.changed()
+        asyncio.ensure_future(self.out_visit_loop(fp, r, w))
+
+    async def out_visit_loop(self, fp, r, w):
+        why = "home"
+        try:
+            while True:
+                m, data = await L.recv(r, max_data=4096)
+                a = m.get("a")
+                if a == "bye":
+                    why = m.get("why", "home")
+                    break
+                if a in ("wave", "play", "nap"):
+                    self.emit({"t": "visit_act", "side": "out", "fp": fp, "a": a, "from": "host"})
+        except Exception:
+            pass
+        finally:
+            L.close(w)
+            if self.visit_out and self.visit_out["w"] is w:
+                self.visit_out = None
+            self.emit({"t": "visit_end", "side": "out", "fp": fp, "why": why})
+            self.changed()
+
+    async def in_visit(self, fp, reader, writer, first):
+        if not self.feature_on("visits"):
+            return await L.send(writer, {"ok": False, "why": "visits are off on that laptop"})
+        if fp in self.visits_in:
+            return await L.send(writer, {"ok": False, "why": "already visiting"})
+        name = self.fname(fp)
+        self.learn_friend(fp, first.get("profile"))
+        if not await self.permit(fp, "visits", f"{name}'s mochi wants to visit"):
+            return await L.send(writer, {"ok": False, "why": f"{self.settings['name']} isn't taking visitors right now"})
+        minutes = L.config("visits", {}) if isinstance(L.config("visits", {}), dict) else {}
+        length = max(60, min(3600, int(minutes.get("minutes", 10)) * 60)) if minutes else VISIT_SECONDS
+        until = time.time() + length
+        self.visits_in[fp] = {"w": writer, "since": time.time(), "until": until, "name": name}
+        await L.send(writer, {"ok": True})
+        self.emit({"t": "visit_act", "side": "in", "fp": fp, "a": "arrive"})
+        self.changed()
+        why = "home"
+        try:
+            while True:
+                left = until - time.time()
+                if left <= 0:
+                    why = "time"
+                    break
+                try:
+                    m, data = await L.recv(reader, max_data=64 * 1024, timeout=left)
+                except asyncio.TimeoutError:
+                    why = "time"
+                    break
+                a = m.get("a")
+                if a == "home":
+                    break
+                if a in ("wave", "play", "nap"):
+                    self.emit({"t": "visit_act", "side": "in", "fp": fp, "a": a, "from": "visitor"})
+                elif a == "note":
+                    self.add_note(fp, data)
+            try:
+                await L.send(writer, {"a": "bye", "why": why})
+            except Exception:
+                pass
+        except (asyncio.IncompleteReadError, ConnectionError, ValueError):
+            pass
+        finally:
+            v = self.visits_in.get(fp)
+            if v and v["w"] is writer:
+                del self.visits_in[fp]
+            self.emit({"t": "visit_end", "side": "in", "fp": fp, "why": why})
+            self.changed()
+
+    def add_note(self, fp, data):
+        """a doodle note: a short text line and/or strokes (points 0..1). checked, never run."""
+        try:
+            n = json.loads(data)
+        except ValueError:
+            return
+        text = re.sub(r"[\x00-\x1f\x7f]", " ", str(n.get("text", "")))[:140]
+        strokes = []
+        for s in (n.get("strokes") or [])[:60]:
+            pts = []
+            for p in (s or [])[:400]:
+                try:
+                    x, y = float(p[0]), float(p[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                pts.append([round(min(1, max(0, x)), 4), round(min(1, max(0, y)), 4)])
+            if pts:
+                strokes.append(pts)
+        if not text and not strokes:
+            return
+        self.notes.append({"id": secrets.token_hex(4), "fp": fp, "name": self.fname(fp), "text": text,
+                           "strokes": strokes, "time": time.time()})
+        self.notes = self.notes[-12:]
+        L.save_json(self.notes_path, self.notes)
+        self.emit({"t": "note", "fp": fp})
+        self.changed()
+
+    async def visit_send(self, a, note=None):
+        if not self.visit_out:
+            raise ValueError("not visiting")
+        w = self.visit_out["w"]
+        if a == "note":
+            data = json.dumps(note or {}).encode()
+            if len(data) > 60 * 1024:
+                raise ValueError("note too big")
+            await L.send(w, {"a": "note"}, data)
+        else:
+            await L.send(w, {"a": a})
+
+    async def host_send(self, fp, a):
+        v = self.visits_in.get(fp)
+        if not v:
+            raise ValueError("no visitor from that friend")
+        if a == "home":
+            await L.send(v["w"], {"a": "bye", "why": "sent home"})
+            L.close(v["w"])
+        else:
+            await L.send(v["w"], {"a": a})
+
+    # ------------------------------------------------------------ #13 files
+    async def out_files(self, fp, paths, client=None, req=None):
+        if not self.feature_on("portal"):
+            raise ValueError("the portal is off in config.json")
+        files = []
+        for p in paths:
+            p = os.path.realpath(os.path.expanduser(str(p)))
+            if not os.path.isfile(p):
+                raise ValueError(f"not a file: {p}")
+            files.append({"path": p, "name": os.path.basename(p), "size": os.path.getsize(p)})
+        if not files:
+            raise ValueError("no files")
+        total = sum(f["size"] for f in files)
+        if total > FILE_LIMIT:
+            raise ValueError(f"too big ({human(total)}; the limit is {human(FILE_LIMIT)})")
+        tid = secrets.token_hex(4)
+        prog = {"tid": tid, "dir": "out", "fp": fp, "name": self.fname(fp), "files": [f["name"] for f in files],
+                "total": total, "done": 0, "state": "hashing"}
+        self.transfers[tid] = prog
+        self.changed()
+        try:
+            for f in files:
+                f["sha256"] = await asyncio.to_thread(sha256_file, f["path"])
+            prog["state"] = "asking"
+            self.changed()
+            r, w = await self.dial(fp, "files", files=[{"name": f["name"], "size": f["size"]} for f in files])
+            m, _ = await L.recv(r, timeout=ASK_SECONDS + 15)
+            if not m.get("ok"):
+                raise ValueError(m.get("why") or "declined")
+            prog["state"] = "sending"
+            for f in files:
+                with open(f["path"], "rb") as fh:
+                    sent = 0
+                    while True:
+                        b = fh.read(CHUNK)
+                        if not b:
+                            break
+                        sent += len(b)
+                        if sent > f["size"]:
+                            raise ValueError(f"{f['name']} grew while sending")
+                        await L.send(w, {"c": 1}, b)
+                        prog["done"] += len(b)
+                        self.progress(prog)
+                await L.send(w, {"end": 1, "sha256": f["sha256"]})
+                ack, _ = await L.recv(r, timeout=60)
+                if not ack.get("ok"):
+                    raise ValueError(ack.get("why") or "checksum mismatch")
+            prog["state"] = "done"
+            L.close(w)
+            return {"ok": True, "sent": [f["name"] for f in files]}
+        except Exception as e:
+            prog["state"] = "failed"
+            prog["why"] = str(e)
+            raise
+        finally:
+            self.progress(prog, force=True)
+            asyncio.get_running_loop().call_later(8, self.drop_transfer, tid)
+
+    def drop_transfer(self, tid):
+        self.transfers.pop(tid, None)
+        self.changed()
+
+    def progress(self, prog, force=False):
+        now = time.time()
+        if force or now - prog.get("_t", 0) > 0.25:
+            prog["_t"] = now
+            self.emit({"t": "progress", **{k: v for k, v in prog.items() if not k.startswith("_")}})
+
+    async def in_files(self, fp, reader, writer, first):
+        name = self.fname(fp)
+        files = first.get("files") or []
+        if not self.feature_on("portal") or not isinstance(files, list) or not files or len(files) > 100:
+            return await L.send(writer, {"ok": False, "why": "not taking files"})
+        try:
+            total = sum(int(f["size"]) for f in files)
+            names = [safe_name(f["name"]) for f in files]
+        except (KeyError, TypeError, ValueError):
+            return await L.send(writer, {"ok": False, "why": "bad request"})
+        if total > FILE_LIMIT or any(int(f["size"]) < 0 for f in files):
+            return await L.send(writer, {"ok": False, "why": f"too big (limit {human(FILE_LIMIT)})"})
+        what = names[0] if len(names) == 1 else f"{len(names)} files ({', '.join(names[:3])}{'…' if len(names) > 3 else ''})"
+        if not await self.permit(fp, "files", f"{name} wants to send {what} ({human(total)})",
+                                 {"files": names, "size": total}):
+            return await L.send(writer, {"ok": False, "why": f"{self.settings['name']} declined"})
+        os.makedirs(I.downloads, exist_ok=True)
+        tid = secrets.token_hex(4)
+        prog = {"tid": tid, "dir": "in", "fp": fp, "name": name, "files": names, "total": total, "done": 0,
+                "state": "receiving"}
+        self.transfers[tid] = prog
+        await L.send(writer, {"ok": True})
+        saved = []
+        part = None
+        try:
+            for f, nm in zip(files, names):
+                size = int(f["size"])
+                part = os.path.join(I.downloads, f".{nm}.{tid}.part")
+                fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)    # never executable
+                h, got = hashlib.sha256(), 0
+                with os.fdopen(fd, "wb") as out:
+                    while True:
+                        m, data = await L.recv(reader, max_data=CHUNK, timeout=120)
+                        if m.get("end"):
+                            break
+                        got += len(data)
+                        if got > size:
+                            raise ValueError("more data than announced")
+                        out.write(data)
+                        h.update(data)
+                        prog["done"] += len(data)
+                        self.progress(prog)
+                if got != size or h.hexdigest() != m.get("sha256"):
+                    await L.send(writer, {"ok": False, "why": "checksum mismatch"})
+                    raise ValueError("checksum mismatch")
+                final = unique_path(I.downloads, nm)
+                os.link(part, final)                       # fails rather than overwrite
+                os.unlink(part)
+                part = None
+                saved.append(final)
+                await L.send(writer, {"ok": True})
+            prog["state"] = "done"
+            for p in saved:
+                self.received.insert(0, {"path": p, "name": os.path.basename(p), "from": name, "fp": fp,
+                                         "size": os.path.getsize(p), "time": time.time()})
+            self.received = self.received[:30]
+            L.save_json(self.recv_path, self.received)
+            self.emit({"t": "received", "fp": fp, "paths": saved})
+        except Exception as e:
+            prog["state"] = "failed"
+            prog["why"] = str(e)
+            raise
+        finally:
+            if part and os.path.exists(part):
+                os.unlink(part)
+            self.progress(prog, force=True)
+            asyncio.get_running_loop().call_later(8, self.drop_transfer, tid)
+            self.changed()
+
+    # ------------------------------------------------------------ #22 live windows
+    async def out_window(self, fp, cmd, title):
+        if not self.feature_on("liveWindow"):
+            raise ValueError("live windows are off in config.json")
+        if not cmd or not shutil.which(cmd[0]) and not os.path.exists(cmd[0]):
+            raise ValueError(f"can't find {cmd[0] if cmd else 'the app'}")
+        sid = secrets.token_hex(4)
+        r, w = await self.dial(fp, "window", sid=sid, title=title)
+        m, _ = await L.recv(r, timeout=ASK_SECONDS + 20)
+        if not m.get("ok"):
+            L.close(w)
+            raise ValueError(m.get("why") or "declined")
+        sockdir = os.path.join(L.RUN, f"throw-{sid}")
+        os.makedirs(sockdir, mode=0o700, exist_ok=True)
+        sock = os.path.join(sockdir, "w.sock")
+        sess = {"sid": sid, "fp": fp, "name": self.fname(fp), "title": title, "dir": "out", "w": w,
+                "started": time.time(), "streams": set(), "dirpath": sockdir}
+
+        async def on_stream(sr, sw):          # one per Wayland connection the app makes
+            try:
+                rr, ww = await self.dial(fp, "wstream", sid=sid)
+                sess["streams"].update((sw, ww))
+                await pipe_both(sr, sw, rr, ww)
+            except Exception as e:
+                log("wstream:", e)
+                L.close(sw)
+        sess["server"] = await asyncio.start_unix_server(on_stream, path=sock)
+        os.chmod(sock, 0o600)
+        sess["proc"] = await asyncio.create_subprocess_exec(
+            "waypipe", "--no-gpu", "--socket", sock, "server", "--", *cmd,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.windows[sid] = sess
+        self.changed()
+        asyncio.ensure_future(self.window_watch(sess, r))
+        return sid
+
+    async def window_watch(self, sess, r):
+        """ends the session when the app exits or the other side cuts the tether"""
+        async def remote():
+            try:
+                while True:
+                    m, _ = await L.recv(r, max_data=0)
+                    if m.get("cut"):
+                        return
+            except Exception:
+                return
+        waits = [asyncio.ensure_future(remote())]
+        if sess.get("proc"):
+            waits.append(asyncio.ensure_future(sess["proc"].wait()))
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        for t in waits:
+            t.cancel()
+        await self.end_window(sess["sid"], tell=True)
+
+    async def end_window(self, sid, tell=False):
+        sess = self.windows.pop(sid, None)
+        if not sess:
+            return
+        if tell:
+            try:
+                await L.send(sess["w"], {"cut": 1})
+            except Exception:
+                pass
+        L.close(sess["w"])
+        for s in list(sess.get("streams", [])):
+            L.close(s)
+        if sess.get("server"):
+            sess["server"].close()
+        p = sess.get("proc")
+        if p and p.returncode is None:
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except OSError:
+                pass
+            try:
+                await asyncio.wait_for(p.wait(), 5)
+            except asyncio.TimeoutError:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        shutil.rmtree(sess.get("dirpath", "/nonexistent"), ignore_errors=True)
+        self.emit({"t": "window_end", "sid": sid, "dir": sess["dir"], "title": sess["title"]})
+        self.changed()
+
+    async def in_window(self, fp, reader, writer, first):
+        name, title = self.fname(fp), re.sub(r"[\x00-\x1f]", "", str(first.get("title", "an app")))[:60]
+        sid = str(first.get("sid", ""))
+        if not self.feature_on("liveWindow") or not re.fullmatch(r"[0-9a-f]{8}", sid) or sid in self.windows:
+            return await L.send(writer, {"ok": False, "why": "not taking live windows"})
+        if not shutil.which("waypipe") or not shutil.which("bwrap"):
+            return await L.send(writer, {"ok": False, "why": "that laptop needs waypipe and bubblewrap"})
+        if not await self.permit(fp, "windows", f"{name} wants to show you {title}, live", {"title": title}):
+            return await L.send(writer, {"ok": False, "why": f"{self.settings['name']} declined"})
+        # the display end runs inside a bubble: no network, no files, its own empty home
+        sockdir = os.path.join(L.RUN, f"live-{sid}")
+        home = os.path.join(sockdir, "home")
+        os.makedirs(home, mode=0o700, exist_ok=True)
+        sock = os.path.join(sockdir, "w.sock")
+        bub = bubble_module()
+        conf = {"name": f"live-{sid}", "holes": dict(bub.DEFAULT_HOLES)}
+        args = bub.bwrap_args(conf, home) + ["--bind", sockdir, sockdir, "--",
+                                             "waypipe", "--no-gpu", "--secctx", "mochi-live",
+                                             "--title-prefix", f"[{name}] ", "--socket", sock, "client"]
+        proc = await asyncio.create_subprocess_exec(*args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                    start_new_session=True)
+        for _ in range(50):
+            if os.path.exists(sock):
+                break
+            await asyncio.sleep(0.1)
+        if not os.path.exists(sock):
+            proc.kill()
+            shutil.rmtree(sockdir, ignore_errors=True)
+            return await L.send(writer, {"ok": False, "why": "couldn't start the window on that laptop"})
+        sess = {"sid": sid, "fp": fp, "name": name, "title": title, "dir": "in", "w": writer, "proc": proc,
+                "sock": sock, "started": time.time(), "streams": set(), "dirpath": sockdir, "addrs": []}
+        self.windows[sid] = sess
+        await L.send(writer, {"ok": True})
+        self.changed()
+        tagger = asyncio.ensure_future(self.tag_live(sess))
+        try:
+            await self.window_watch(sess, reader)
+        finally:
+            tagger.cancel()
+
+    async def in_wstream(self, fp, reader, writer, first):
+        sess = self.windows.get(str(first.get("sid", "")))
+        if not sess or sess["fp"] != fp or sess["dir"] != "in":
+            return
+        cr, cw = await asyncio.open_unix_connection(sess["sock"])
+        sess["streams"].update((writer, cw))
+        await pipe_both(reader, writer, cr, cw)
+
+    async def tag_live(self, sess):
+        """tag the windows of that waypipe (peach border + "live from" chip in the shell)"""
+        while True:
+            try:
+                pids = descendants(sess["proc"].pid)
+                clients = json.loads(await asyncio.to_thread(hypr, "j/clients") or "[]")
+                addrs = [c["address"] for c in clients if c.get("pid") in pids]
+                for a in addrs:
+                    if a not in sess["addrs"]:
+                        await asyncio.to_thread(hypr, f"/dispatch hl.dsp.window.tag({{ tag = '+{LIVE_TAG}', window = 'address:{a}' }})")
+                if addrs != sess["addrs"]:
+                    sess["addrs"] = addrs
+                    self.changed()
+            except (ValueError, OSError):
+                pass
+            await asyncio.sleep(1.5)
+
+    # ------------------------------------------------------------ #24 gpu jobs (lender)
+    async def ensure_gpu_image(self):
+        """the first "lend my gpu" builds the default job image (pulls CUDA base once)"""
+        if TEST or self.gpu_image in ("building", "ready"):
+            return
+        p = await asyncio.create_subprocess_exec("podman", "image", "exists", GPU_IMAGE)
+        if await p.wait() == 0:
+            self.gpu_image = "ready"
+            return self.changed()
+        self.gpu_image = "building"
+        self.changed()
+        ctx = os.path.realpath(os.path.expanduser("~/.local/lib/mochi/gpu"))
+        p = await asyncio.create_subprocess_exec("podman", "build", "-t", GPU_IMAGE, ctx,
+                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.gpu_image = "ready" if await p.wait() == 0 else "failed"
+        self.changed()
+
+    def lend_images(self):
+        return self.settings.get("images") or [GPU_IMAGE]
+
+    async def in_job(self, fp, reader, writer, first):
+        name, me = self.fname(fp), self.settings["name"]
+        cmd = str(first.get("cmd", ""))[:2000]
+        image = str(first.get("image") or self.lend_images()[0])
+        size = int(first.get("size", 0))
+        no = lambda why: L.send(writer, {"ok": False, "why": why})  # noqa: E731
+        if not self.feature_on("borrowGpu"):
+            return await no("gpu lending is off on that laptop")
+        if self.friends[fp].get("perms", {}).get("gpu", "never") == "never":
+            return await no(f"{me} hasn't turned on \"lend my gpu\" for you")
+        if image not in self.lend_images():
+            return await no(f"{image} isn't one of {me}'s job images ({', '.join(self.lend_images())})")
+        if not cmd or size <= 0 or size > JOB_UPLOAD_LIMIT:
+            return await no("bad job")
+        if any(j["state"] == "running" for j in self.jobs.values()):
+            return await no("the gpu is busy with another job")
+        have = await asyncio.create_subprocess_exec("podman", "image", "exists", image)
+        if await have.wait() != 0:
+            return await no(f"{me} hasn't downloaded the job image yet (it comes with turning on \"lend my gpu\")")
+        gpu = self.settings.get("gpu", True) is not False
+        limit = JOB_SECONDS
+        if not await self.permit(fp, "gpu", f"{name} wants to run a job on your {'gpu' if gpu else 'cpu'} (up to {limit // 3600} h)",
+                                 {"cmd": cmd, "image": image, "limit": limit}):
+            return await no(f"{me} said no")
+        jid = secrets.token_hex(4)
+        root = os.path.join(os.path.expanduser("~/.local/share/mochi/jobs"), jid)
+        work = os.path.join(root, "work")
+        os.makedirs(work, mode=0o700)
+        job = {"jid": jid, "fp": fp, "name": name, "cmd": cmd, "image": image, "started": time.time(),
+               "limit": limit, "gpu": gpu, "state": "receiving", "root": root}
+        self.jobs[jid] = job
+        self.changed()
+        await L.send(writer, {"ok": True, "jid": jid})
+        try:
+            tarp = os.path.join(root, "in.tar")
+            got = 0
+            with open(tarp, "wb") as out:
+                while True:
+                    m, data = await L.recv(reader, max_data=CHUNK, timeout=120)
+                    if m.get("end"):
+                        break
+                    got += len(data)
+                    if got > size:
+                        raise ValueError("more data than announced")
+                    out.write(data)
+            with tarfile.open(tarp) as t:
+                t.extractall(work, filter="data")          # no absolute paths, links out, devices
+            os.unlink(tarp)
+            os.makedirs(os.path.join(work, "out"), exist_ok=True)
+            job["state"] = "running"
+            job["started"] = time.time()
+            self.changed()
+            self.emit({"t": "job_start", "jid": jid, "fp": fp})
+            ctr = f"mochi-job-{jid}"
+            args = ["podman", "run", "--rm", "--name", ctr, "--network", "none", "--cap-drop", "all",
+                    "--security-opt", "no-new-privileges", "--userns", "keep-id",
+                    "--cpus", str(max(1, (os.cpu_count() or 4) // 2)), "--memory", "8g", "--pids-limit", "1024",
+                    "--timeout", str(limit), "--read-only", "--tmpfs", "/tmp:rw,size=1g",
+                    "-v", f"{work}:/work", "-w", "/work", "-e", "HOME=/tmp"]
+            if gpu:
+                args += ["--device", "nvidia.com/gpu=all"]
+            args += [image, "sh", "-c", cmd]
+            job["proc"] = proc = await asyncio.create_subprocess_exec(*args, stdout=subprocess.PIPE,
+                                                                     stderr=subprocess.STDOUT)
+
+            async def watch_cancel():                      # the borrower pressed ctrl-c
+                try:
+                    while True:
+                        m, _ = await L.recv(reader, max_data=0)
+                        if m.get("stop"):
+                            break
+                except Exception:
+                    pass
+                await self.stop_job(jid, "the borrower stopped it")
+            canceller = asyncio.ensure_future(watch_cancel())
+            while True:
+                line = await proc.stdout.read(4096)
+                if not line:
+                    break
+                await L.send(writer, {"out": 1}, line)
+            code = await proc.wait()
+            canceller.cancel()
+            job["state"] = "sending results"
+            self.changed()
+            res = os.path.join(root, "out.tar")
+            with tarfile.open(res, "w") as t:
+                t.add(os.path.join(work, "out"), arcname="out")
+            rs = os.path.getsize(res)
+            if rs > JOB_RESULT_LIMIT:
+                await L.send(writer, {"done": 1, "code": code, "size": 0, "why": "results over 2 GB, not sent"})
+            else:
+                await L.send(writer, {"done": 1, "code": code, "size": rs, "stopped": job.get("stopped", "")})
+                with open(res, "rb") as fh:
+                    while True:
+                        b = fh.read(CHUNK)
+                        if not b:
+                            break
+                        await L.send(writer, {"c": 1}, b)
+                await L.send(writer, {"end": 1})
+            job["state"] = "done"
+        finally:
+            await self.stop_job(jid, None)
+            shutil.rmtree(root, ignore_errors=True)
+            self.jobs.pop(jid, None)
+            self.emit({"t": "job_end", "jid": jid, "gpu": gpu, "nvidia": nvidia_state()})
+            self.changed()
+
+    async def stop_job(self, jid, why):
+        job = self.jobs.get(jid)
+        if not job:
+            return
+        p = job.get("proc")
+        if why:
+            job["stopped"] = why
+        if p and p.returncode is None:
+            k = await asyncio.create_subprocess_exec("podman", "kill", f"mochi-job-{jid}",
+                                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            await k.wait()
+
+    # ------------------------------------------------------------ #24 gpu jobs (borrower)
+    async def out_job(self, fp, image, cmd, tarpath, resultpath, client, req):
+        if not self.feature_on("borrowGpu"):
+            raise ValueError("borrowing is off in config.json")
+        size = os.path.getsize(tarpath)
+        if size > JOB_UPLOAD_LIMIT:
+            raise ValueError("the folder is over 1 GB")
+        r, w = await self.dial(fp, "job", image=image or "", cmd=cmd, size=size)
+        self.emit({"t": "job", "req": req, "phase": "asking"}, client)
+        m, _ = await L.recv(r, timeout=ASK_SECONDS + 30)
+        if not m.get("ok"):
+            L.close(w)
+            raise ValueError(m.get("why") or "declined")
+        self.emit({"t": "job", "req": req, "phase": "sending"}, client)
+        with open(tarpath, "rb") as fh:
+            while True:
+                b = fh.read(CHUNK)
+                if not b:
+                    break
+                await L.send(w, {"c": 1}, b)
+        await L.send(w, {"end": 1})
+        self.emit({"t": "job", "req": req, "phase": "running"}, client)
+        self.out_jobs = getattr(self, "out_jobs", {})
+        self.out_jobs[req] = w
+        try:
+            while True:
+                m, data = await L.recv(r, max_data=CHUNK)
+                if m.get("out"):
+                    self.emit({"t": "job_out", "req": req, "text": data.decode(errors="replace")}, client)
+                elif m.get("done"):
+                    break
+            got = 0
+            with open(resultpath, "wb") as out:
+                if m.get("size"):
+                    while True:
+                        m2, data = await L.recv(r, max_data=CHUNK, timeout=120)
+                        if m2.get("end"):
+                            break
+                        got += len(data)
+                        if got > JOB_RESULT_LIMIT:
+                            raise ValueError("results too big")
+                        out.write(data)
+            return {"code": m.get("code"), "results": got, "why": m.get("why", ""), "stopped": m.get("stopped", "")}
+        finally:
+            self.out_jobs.pop(req, None)
+            L.close(w)
+
+    # ------------------------------------------------------------ local API
+    async def on_client(self, reader, writer):
+        self.clients[writer] = {}
+        self.emit(self.snapshot(), writer)
+        try:
+            while True:
+                line = await reader.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                asyncio.ensure_future(self.command(msg, writer))
+        except (ConnectionError, ValueError):
+            pass
+        finally:
+            self.clients.pop(writer, None)
+            L.close(writer)
+
+    async def command(self, m, client):
+        t, req = m.get("t"), m.get("req")
+        reply = lambda **kw: self.emit({"t": "reply", "req": req, **kw}, client)  # noqa: E731
+        try:
+            if t == "hello":
+                self.clients[client] = {"shell": bool(m.get("shell")), "answers": bool(m.get("answers"))}
+            elif t == "state":
+                self.emit(self.snapshot(), client)
+            elif t == "off":
+                self.settings["off"] = bool(m.get("on"))
+                self.save_settings()
+                if self.settings["off"]:
+                    await self.stop_server()
+                    await self.stop_mdns()
+                    for fp in list(self.visits_in):
+                        await self.host_send(fp, "home")
+                    for sid in list(self.windows):
+                        await self.end_window(sid, tell=True)
+                else:
+                    await self.start_server()
+                    await self.start_mdns()
+            elif t == "look":
+                color, hat = str(m.get("color", "")), str(m.get("hat", ""))[:20]
+                if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                    self.look = {"color": color, "hat": hat}
+                    self.settings["look"] = self.look
+                    self.save_settings()
+            elif t == "name":
+                n = re.sub(r"[\x00-\x1f]", "", str(m.get("name", ""))).strip()[:30]
+                if n:
+                    self.settings["name"] = n
+                    self.save_settings()
+            elif t == "pair_host":
+                reply(code=await self.open_pairing())
+            elif t == "pair_cancel":
+                await self.close_pairing()
+            elif t == "pair_join":
+                fp = await self.join_pair(m.get("target"), m.get("code", ""))
+                reply(ok=True, fp=fp, name=self.fname(fp))
+            elif t == "perm":
+                fp, cap, v = m.get("fp"), m.get("cap"), m.get("value")
+                if fp in self.friends and cap in L.CAPS and v in ("ask", "always", "never"):
+                    if cap == "gpu" and v == "always":
+                        v = "ask"                      # the UI's highest gpu setting is "ask"
+                    self.friends[fp].setdefault("perms", dict(L.DEFAULT_PERMS))[cap] = v
+                    self.save_friends()
+                    if cap == "gpu" and v == "ask":
+                        asyncio.ensure_future(self.ensure_gpu_image())
+                    reply(ok=True, value=v)
+            elif t == "remove":
+                fp = m.get("fp")
+                if fp in self.friends:
+                    if fp in self.visits_in:
+                        await self.host_send(fp, "home")
+                    del self.friends[fp]
+                    self.save_friends()
+                    await self.start_server()          # its key is no longer trusted
+            elif t == "answer":
+                self.answer(m.get("id"), m.get("ok"))
+            elif t == "visit":
+                await self.out_visit(m.get("fp"))
+                reply(ok=True)
+            elif t == "visit_act":
+                if m.get("a") in ("wave", "play", "nap", "note", "home"):
+                    await self.visit_send(m["a"], m.get("note"))
+            elif t == "host_act":
+                if m.get("a") in ("wave", "play", "nap", "home"):
+                    await self.host_send(m.get("fp"), m["a"])
+            elif t == "note_dismiss":
+                self.notes = [n for n in self.notes if n["id"] != m.get("id")]
+                L.save_json(self.notes_path, self.notes)
+            elif t == "received_clear":
+                self.received = []
+                L.save_json(self.recv_path, self.received)
+            elif t == "send":
+                reply(**await self.out_files(m.get("fp"), m.get("paths") or [], client, req))
+            elif t == "throw":
+                sid = await self.out_window(m.get("fp"), [str(x) for x in (m.get("cmd") or [])],
+                                            str(m.get("title") or "an app")[:60])
+                reply(ok=True, sid=sid)
+            elif t == "cut":
+                await self.end_window(m.get("sid"), tell=True)
+            elif t == "job":
+                res = await self.out_job(m.get("fp"), m.get("image"), str(m.get("cmd", "")), m["tar"], m["result"],
+                                         client, req)
+                reply(ok=True, **res)
+            elif t == "job_cancel":
+                w = getattr(self, "out_jobs", {}).get(m.get("job"))
+                if w:
+                    await L.send(w, {"stop": 1})
+            elif t == "job_stop":
+                await self.stop_job(m.get("jid"), "stopped by you")
+            elif t == "lend_settings" and TEST:        # loopback test friend only
+                for k in ("gpu", "images"):
+                    if k in m:
+                        self.settings[k] = m[k]
+                self.save_settings()
+            else:
+                return
+            self.changed()
+        except Exception as e:
+            reply(ok=False, error=str(e))
+            if not req:
+                self.emit({"t": "error", "text": str(e)}, client)
+
+    # ------------------------------------------------------------ run
+    async def run(self):
+        os.makedirs(L.RUN, mode=0o700, exist_ok=True)
+        if os.path.exists(I.sock):
+            os.unlink(I.sock)
+        api = await asyncio.start_unix_server(self.on_client, path=I.sock, limit=4 * 1024 * 1024)
+        os.chmod(I.sock, 0o600)
+        await self.start_server()
+        await self.start_mdns()
+        asyncio.ensure_future(self.broadcaster())
+        asyncio.ensure_future(self.presence())
+        stop = asyncio.get_running_loop().create_future()
+        for s in (signal.SIGTERM, signal.SIGINT):
+            asyncio.get_running_loop().add_signal_handler(s, lambda: stop.done() or stop.set_result(1))
+        log(f"mochi-linkd{' (test friend)' if TEST else ''}: {self.settings['name']} {self.fp[:16]}")
+        await stop
+        for sid in list(self.windows):
+            await self.end_window(sid, tell=True)
+        for jid in list(self.jobs):
+            await self.stop_job(jid, "the lender's link stopped")
+        await self.stop_mdns()
+        await self.stop_server()
+        api.close()
+        try:
+            os.unlink(I.sock)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- helpers
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+async def pipe_both(r1, w1, r2, w2):
+    async def one(r, w):
+        try:
+            while True:
+                b = await r.read(65536)
+                if not b:
+                    break
+                w.write(b)
+                await w.drain()
+        except Exception:
+            pass
+        finally:
+            L.close(w)
+    await asyncio.gather(one(r1, w2), one(r2, w1))
+
+
+def hypr(cmd):
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(1)
+        s.connect(os.path.join(XDG_RT, "hypr", sig, ".socket.sock"))
+        s.sendall(cmd.encode())
+        data = b""
+        while True:
+            b = s.recv(65536)
+            if not b:
+                break
+            data += b
+        s.close()
+        return data.decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def descendants(root):
+    kids = {}
+    for n in os.listdir("/proc"):
+        if not n.isdigit():
+            continue
+        try:
+            with open(f"/proc/{n}/stat") as f:
+                s = f.read()
+            kids.setdefault(int(s[s.rfind(")") + 2:].split()[1]), []).append(int(n))
+        except (OSError, ValueError, IndexError):
+            continue
+    out, stack = set(), [root]
+    while stack:
+        p = stack.pop()
+        if p not in out:
+            out.add(p)
+            stack.extend(kids.get(p, []))
+    return out
+
+
+def nvidia_state():
+    for d in ("/sys/bus/pci/devices/0000:02:00.0", "/sys/bus/pci/devices/0000:01:00.0"):
+        try:
+            with open(os.path.join(d, "vendor")) as f:
+                if f.read().strip() != "0x10de":
+                    continue
+            with open(os.path.join(d, "power/runtime_status")) as f:
+                return f.read().strip()
+        except OSError:
+            continue
+    return "unknown"
+
+
+if __name__ == "__main__":
+    if L.config("link") is False and not TEST:
+        sys.exit("the link is off in config.json (\"link\": false)")
+    asyncio.run(Daemon().run())
