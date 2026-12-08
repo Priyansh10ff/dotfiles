@@ -124,3 +124,16 @@ tooltip label, tooltip * { color: @mochi_paper; }
 scrollbar slider { border-radius: 999px; min-width: 6px; min-height: 6px; background-color: alpha(@mochi_ink, 0.40); border: none; }
 scrollbar slider:hover { background-color: alpha(@mochi_ink, 0.60); }
 scrollbar slider:active { background-color: @accent_bg_color; }
+
+/* ---- dropdowns and combo boxes: the same ink pill as buttons ---- */
+dropdown > button, combobox button.combo, combobox > box > button.combo, menubutton.dropdown > button {
+  border-radius: 999px;
+  border: 3px solid @mochi_ink;
+  background-image: none;
+  background-color: @mochi_paper;
+  color: @mochi_ink;
+  box-shadow: 0 3px 0 @mochi_ink;
+  padding: 2px 14px;
+}
+dropdown > button:hover, combobox button.combo:hover, menubutton.dropdown > button:hover { background-color: @mochi_dough; }
+dropdown > button:active, dropdown > button:checked, combobox button.combo:checked { box-shadow: none; }
