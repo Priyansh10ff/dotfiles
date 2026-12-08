@@ -7,6 +7,7 @@ import Quickshell.Hyprland
 import qs.modules.common
 import qs.services
 import qs.modules.mochi
+import qs.modules.mochi.crown
 
 // K11 taskbar icon, scaled to fit the 64px pill: 40px tile, 3px ink border.
 // focused = mint + wide ink bar, open = sky + dot, pinned only = butter, badge = accent count.
@@ -39,10 +40,14 @@ MouseArea {
     implicitWidth: 40
     implicitHeight: 52
     hoverEnabled: true
-    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
     cursorShape: Qt.PointingHandCursor
 
     onClicked: mouse => {
+        if (mouse.button === Qt.RightButton) {           // OS-2 #28: open in a bubble / bubble settings
+            if (MochiConfig.bubble) MochiOs.open("bubble", { app: root.entry?.id ?? root.realId });
+            return;
+        }
         if (mouse.button === Qt.MiddleButton || !root.open) {
             root.entry?.execute();
             return;
@@ -113,8 +118,17 @@ MouseArea {
         }
     }
 
+    // OS-1 #8: a little gold crown on apps running something with admin rights
+    MochiSvg {
+        visible: MochiCrown.classes.includes(root.app.appId)
+        x: tile.x - 7; y: tile.y - 9
+        width: 22; height: 18
+        rotation: -18
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="36" viewBox="0 0 44 36"><path d="M5 31 L4 7 L14 17 L22 3 L30 17 L40 7 L39 31 Q22 35 5 31 Z" fill="#f2c14e" stroke="#4a3530" stroke-width="4" stroke-linejoin="round"/></svg>`
+    }
+
     MochiTooltip {
-        text: root.name
+        text: root.name + (MochiConfig.bubble ? " · right-click: bubble" : "")
         extraVisibleCondition: root.containsMouse
     }
 }

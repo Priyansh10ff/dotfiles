@@ -94,7 +94,25 @@ Scope {
         property int sel: 0
         readonly property string query: input.text
         readonly property bool searching: scope.tab === "apps" && query.length > 0
-        readonly property var results: (searching ? (LauncherSearch.results ?? []) : []).slice(0, 7)
+        // OS-2: mochi tools show up in search too ("radar", "dojo", ...)
+        readonly property var mochiTools: [
+            { p: "radar", name: "radar · who's on my wi-fi", on: MochiConfig.radar },
+            { p: "sense", name: "sixth sense · who touched my secrets", on: MochiConfig.sixthSense },
+            { p: "trap", name: "trap mochi · bait files and fake door", on: MochiConfig.trap },
+            { p: "bubble", name: "bubbles · run an app sealed off", on: MochiConfig.bubble },
+            { p: "taste", name: "tasting room · try a file safely", on: MochiConfig.tastingRoom },
+            { p: "dojo", name: "dojo · test my defences", on: MochiConfig.dojo },
+            { p: "friends", name: "friends · visit, send a file, throw an app", on: MochiConfig.link }
+        ]
+        readonly property var toolResults: {
+            const q = query.trim().toLowerCase();
+            if (q.length < 3) return [];
+            return mochiTools.filter(t => t.on && t.name.includes(q)).map(t => ({
+                type: "mochi", name: t.name, verb: "open", iconType: 0, iconName: "",
+                execute: () => t.p === "friends" ? Quickshell.execDetached(["sh", "-c", "qs ipc -c ii call mochiDashboard open && qs ipc -c ii call mochiDashboard tab friends"]) : MochiOs.open(t.p)
+            }));
+        }
+        readonly property var results: (searching ? toolResults.concat(LauncherSearch.results ?? []) : []).slice(0, 7)
         readonly property int count: searching ? results.length : scope.pinnedIds.length + scope.recentFiles.length
 
         onVisibleChanged: {
@@ -313,7 +331,11 @@ Scope {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.activate(pin.index)
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: m => {
+                                        if (m.button === Qt.RightButton && MochiConfig.bubble) { scope.close(); MochiOs.open("bubble", { app: pin.modelData.id }); }
+                                        else win.activate(pin.index);
+                                    }
                                 }
                             }
                         }
@@ -367,12 +389,14 @@ Scope {
                                 if (t.startsWith("web")) return "?";
                                 if (t === "emoji") return modelData.iconName;
                                 if (t.startsWith("#")) return "cb";
+                            if (t === "mochi") return "m";
                                 return "··";
                             }
                             title: (modelData.name ?? "").length ? modelData.name : "…"
                             hint: `${(modelData.type ?? "").toLowerCase()}${modelData.verb ? " · " + modelData.verb.toLowerCase() : ""}`
                             selected: win.sel === index
                             onClicked: win.activate(index)
+                            onRightClicked: if (isApp && MochiConfig.bubble) { scope.close(); MochiOs.open("bubble", { app: modelData.id }); }
                         }
                     }
                 }
@@ -438,6 +462,7 @@ Scope {
         property string hint: ""
         property bool selected: false
         signal clicked()
+        signal rightClicked()
         Layout.fillWidth: true
         implicitHeight: 44
         radius: 16
@@ -484,7 +509,8 @@ Scope {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: row.clicked()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: m => m.button === Qt.RightButton ? row.rightClicked() : row.clicked()
         }
     }
 

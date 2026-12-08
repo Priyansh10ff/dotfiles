@@ -5,6 +5,9 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import qs.services
 import qs.modules.mochi
+import qs.modules.mochi.life
+import qs.modules.mochi.guard
+import qs.modules.mochi.link
 
 // A01 living mochi: the desktop mascot. Faces from the A01 board (300x240 art), drawn as
 // one SVG per state (rebuilt only when the state changes) plus two QML pupils that follow
@@ -43,7 +46,7 @@ Item {
         const line = (d, w) => `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
         const closed = line("M103 123 q 12 10 24 0 M173 123 q 12 10 24 0", 7);
         const zz = `<text x="240" y="64" font-family="Fredoka" font-size="30" font-weight="600" fill="${ink}">z</text><text x="266" y="36" font-family="Fredoka" font-size="20" font-weight="600" fill="${ink}">z</text>`;
-        const band = MochiMood.gpuAwake ? `<path d="M46 98 C 106 78 194 78 254 98" fill="none" stroke="#e07a6a" stroke-width="15" stroke-linecap="round"/>` : "";
+        const band = (MochiMood.gpuAwake || MochiLink.lending) ? `<path d="M46 98 C 106 78 194 78 254 98" fill="none" stroke="#e07a6a" stroke-width="15" stroke-linecap="round"/>` : "";
         let f = "";
         switch (waving ? "wave" : mood) {
         case "wave": // A06 step 4: happy eyes, open smile
@@ -135,8 +138,19 @@ Item {
         transform: [
             Translate { id: sink; y: root.sunk ? art.height * 0.72 : 0
                 Behavior on y { NumberAnimation { duration: 420; easing.type: root.sunk ? Easing.InBack : Easing.OutBack } } },
-            Scale { id: squish; origin.x: art.width / 2; origin.y: art.height * 0.88 }
+            Scale { id: squish; origin.x: art.width / 2; origin.y: art.height * 0.88 },
+            // OS-1 #1: grows a little at 30 / 100 / 365 days (feet stay on the floor)
+            Scale { origin.x: art.width / 2; origin.y: art.height * 211 / 240
+                xScale: MochiLife.growth; yScale: MochiLife.growth },
+            // OS-1: one happy hop when something is unlocked
+            Translate { id: hop; y: 0 }
         ]
+        SequentialAnimation {
+            id: hopAnim
+            NumberAnimation { target: hop; property: "y"; to: -26 * root.k; duration: 180; easing.type: Easing.OutQuad }
+            NumberAnimation { target: hop; property: "y"; to: 0; duration: 260; easing.type: Easing.OutBounce }
+        }
+        Connections { target: MochiLife; function onBounce() { hopAnim.restart(); } }
 
         MochiSvg { // composed A01 faces
             anchors.fill: parent
@@ -151,6 +165,27 @@ Item {
             height: width * 150 / 190
             visible: !root.composed
             svg: root.composed ? "" : (MochiArt.moods[root.mood] ?? "")
+        }
+        // OS-1 #1 wardrobe / #8 sudo crown (300x300 art with 60 units above the 240 body box)
+        MochiSvg {
+            // K10 mood art puts the body top ~0.1 of the width higher than the composed faces
+            visible: svg.length > 0
+            x: 0; y: -60 * root.k - (root.composed ? 0 : art.width * 0.103)
+            scale: root.composed ? 1 : 1.04
+            width: 300 * root.k; height: 300 * root.k
+            svg: MochiLife.hatSvg(MochiLife.hat)
+        }
+        // OS-2 #32 / #27: hair stands up while something is held or was just caught
+        MochiSvg {
+            visible: MochiGuard.spooked && MochiLife.hat === ""
+            x: 0; y: -60 * root.k - (root.composed ? 0 : art.width * 0.103)
+            width: 300 * root.k; height: 300 * root.k
+            svg: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 -60 300 300"><path d="M112 44 L104 4 M134 38 L132 -6 M150 36 L152 -10 M168 38 L172 -6 M190 44 L200 4" fill="none" stroke="#4a3530" stroke-width="7" stroke-linecap="round"/></svg>`
+            SequentialAnimation on y {
+                running: MochiGuard.spooked; loops: Animation.Infinite
+                NumberAnimation { to: -64 * root.k; duration: 90 }
+                NumberAnimation { to: -60 * root.k; duration: 90 }
+            }
         }
         // A06 wave: a little arm on the right, waving for the ~2s hello
         MochiSvg {

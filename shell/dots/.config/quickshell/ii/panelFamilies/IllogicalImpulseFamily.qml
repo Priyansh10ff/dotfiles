@@ -34,6 +34,14 @@ import qs.modules.mochi // Mochi: MochiConfig switches (MOCHI-ALIVE)
 import qs.modules.mochi.bongo
 import qs.modules.mochi.shots
 import qs.modules.mochi.saver // Mochi: MOCHI-SAVER
+import qs.modules.mochi.xray // Mochi OS #23
+import qs.modules.mochi.guard // Mochi OS-2 #27 #32
+import qs.modules.mochi.ospanel
+import qs.modules.mochi.bubble // Mochi OS-2 #28 #35
+import qs.modules.mochi.hoodie // Mochi OS-2 #26
+import qs.modules.mochi.link // Mochi OS-3 link
+import qs.modules.mochi.taste // Mochi OS-2 #31
+import qs.modules.mochi.dojo // Mochi OS-2 #33
 
 Scope {
     PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTaskbar {} } // Mochi: was Bar {}
@@ -44,6 +52,7 @@ Scope {
     PanelLoader { extraCondition: MochiConfig.bongo; component: MochiBongo {} } // Mochi: A02 bongo mochi
     PanelLoader { extraCondition: MochiConfig.cameraScreenshot; component: MochiShotsUi {} } // Mochi: A08 camera screenshot stack
     PanelLoader { extraCondition: MochiConfig.saverEnable; component: MochiSaver {} } // Mochi: screensaver (idle 5 min / Super+Ctrl+M); its layer is a LazyLoader, unloaded at rest
+    PanelLoader { extraCondition: MochiConfig.xray; component: MochiXray {} } // Mochi OS #23: X-ray overlay (hold Super+Alt+X); LazyLoader, nothing at rest
     PanelLoader { component: MochiLockPreview {} } // Mochi: lock screen preview (IPC, for screenshots) // Mochi: K01 desktop widgets + mascot
     PanelLoader { component: Cheatsheet {} }
     PanelLoader { extraCondition: Config.options.dock.enable; component: Dock {} }
@@ -64,4 +73,9 @@ Scope {
     PanelLoader { component: MochiNotificationCenter {} } // Mochi: K04
     PanelLoader { extraCondition: Config.options.bar.vertical; component: VerticalBar {} }
     PanelLoader { component: WallpaperSelector {} }
+    PanelLoader { component: MochiGuardAlerts {} } // Mochi OS-2: trap + sixth sense alerts
+    PanelLoader { component: MochiOsPanel {} } // Mochi OS-2: radar / sense / trap / bubbles / glass / taste / dojo pages
+    PanelLoader { extraCondition: MochiConfig.bubble; component: MochiBubbleChips {} }
+    PanelLoader { extraCondition: MochiConfig.hoodie; component: MochiHoodieLayer {} }
+    PanelLoader { extraCondition: MochiConfig.link; component: MochiLinkLayer {} }
 }

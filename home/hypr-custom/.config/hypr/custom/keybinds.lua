@@ -20,3 +20,9 @@ hl.bind("ALT_R", hl.dsp.global("quickshell:altTabCommit"), { ignore_mods = true,
 hl.bind("SUPER + H", hl.dsp.global("quickshell:mochiDashboardToggle"), { description = "Mochi: dashboard" })
 -- Mochi: screensaver preview (Super+Alt+M is end-4's mic mute, so Ctrl instead of Alt)
 hl.bind("SUPER + CTRL + M", hl.dsp.global("quickshell:mochiSaverToggle"), { description = "Mochi: screensaver preview" })
+-- Mochi OS #23: X-ray, hold to show what windows run and where they connect (Super+X is end-4's
+-- text editor). The global dispatcher sends press and release, the shell opens/closes on them.
+hl.bind("SUPER + ALT + X", hl.dsp.global("quickshell:mochiXray"), { description = "Mochi: X-ray (hold)" })
+-- Mochi OS #26: hoodie mode, the lab workspace (Super+Shift+H was free)
+hl.bind("SUPER + SHIFT + H", hl.dsp.global("quickshell:mochiHoodie"), { description = "Mochi: hoodie lab workspace" })
+hl.bind("SUPER + ALT + T", hl.dsp.global("quickshell:mochiThrow"), { description = "Mochi: throw this app to a friend" })

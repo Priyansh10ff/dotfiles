@@ -53,7 +53,10 @@ Singleton {
     }
     IdleMonitor { id: idle10; enabled: MochiConfig.mochiNaps; timeout: 600 }
     Timer { id: yawnTimer; interval: 2600; onTriggered: root.yawnActive = false }
-    readonly property bool napping: MochiConfig.mochiNaps && idle10.isIdle
+    // OS-3 #3: "nap side by side" with a visiting friend's mochi (20 s)
+    property bool napTogether: false
+    Timer { id: napTimer; interval: 20000; onTriggered: root.napTogether = false }
+    readonly property bool napping: (MochiConfig.mochiNaps && idle10.isIdle) || napTogether
 
     readonly property string mood: ohActive ? "oh"
         : oopsActive ? "oops"
@@ -127,6 +130,7 @@ Singleton {
         else if (m === "dizzy") { root.dizzyActive = true; dizzyTimer.restart(); }
         else if (m === "snack") { root.snackActive = true; snackTimer.restart(); }
         else if (m === "yawn") { root.yawnActive = true; yawnTimer.restart(); }
+        else if (m === "nap") { root.napTogether = true; napTimer.restart(); }
     }
     IpcHandler {
         target: "mochi"

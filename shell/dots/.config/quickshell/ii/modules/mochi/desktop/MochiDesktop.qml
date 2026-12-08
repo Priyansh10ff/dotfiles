@@ -6,6 +6,9 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.mochi
+import qs.modules.mochi.crown
+import qs.modules.mochi.taste
+import qs.modules.mochi.link
 
 // K01 desktop widgets, drawn on the bottom layer (under windows, click-through):
 // big clock with "pm" in alert, date + weather, the GitHub card (N04) and the mascot (K10).
@@ -46,7 +49,7 @@ Scope {
         "nap": MochiMood.gpuAwake ? "napping · gpu is awake" : "napping · gpu too",
         "watch": gpuWords
     })
-    readonly property string caption: captions[MochiMood.mood] ?? ""
+    readonly property string caption: MochiCrown.active ? "admin power is on" : (captions[MochiMood.mood] ?? "")
 
     Variants {
         model: Quickshell.screens
@@ -128,28 +131,60 @@ Scope {
             // A06 wake-up: starts at the bottom centre (where the boot/login mochi sat), hops home
             property real mx: MochiWake.waving ? (screen.width - 300 * s) / 2 : 1060 * s
             property real my: MochiWake.waving ? screen.height - 280 * s : 470 * s
+            readonly property real headroom: 70 * s     // OS-1: hats and growth above the head
             Behavior on mx { NumberAnimation { duration: 650; easing.type: Easing.InOutQuad } }
             Behavior on my { NumberAnimation { duration: 650; easing.type: Easing.InBack; easing.overshoot: 2.2 } }
-            margins { left: mx; top: my }
+            margins { left: mx; top: my - headroom }
             implicitWidth: 300 * s
-            implicitHeight: 280 * s
-            mask: Region {}
+            implicitHeight: 280 * s + headroom
+            // OS-2 #31: only the mascot's body takes input, as a drop target for the tasting room
+            property Region dropMask: Region { item: dropZone }
+            property Region noMask: Region {}
+            mask: MochiConfig.tastingRoom ? dropMask : noMask
             visible: !GlobalStates.screenLocked
 
             // Mascot: A01 living mochi (K10 moods underneath)
             MochiMascot {
                 id: mascotBox
+                // OS-3 #3: while your mochi is out visiting it walks off to the right; the
+                // dashed "out visiting" outline is drawn by link/MochiLinkLayer.qml
+                readonly property bool away: MochiConfig.visits && !!MochiLink.visitOut
+                transform: Translate { x: mascotBox.away ? 360 * mascotWin.s : 0
+                    Behavior on x { NumberAnimation { duration: 1400; easing.type: Easing.InOutQuad } } }
+                opacity: away ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 1400; easing.type: Easing.InQuad } }
                 s: mascotWin.s
                 screen: screenScope.modelData
                 origin: Qt.point(mascotWin.mx, mascotWin.my)
+                y: mascotWin.headroom
                 width: 300 * mascotWin.s
                 height: 240 * mascotWin.s
             }
+            Item {
+                id: dropZone
+                x: mascotBox.x + mascotBox.width * 0.18; y: mascotBox.y + mascotBox.height * 0.3
+                width: mascotBox.width * 0.64; height: mascotBox.height * 0.62
+                DropArea {
+                    id: tasteDrop
+                    anchors.fill: parent
+                    enabled: MochiConfig.tastingRoom
+                    keys: ["text/uri-list"]
+                    onDropped: drop => {
+                        if (drop.hasUrls && drop.urls.length) { MochiTaste.taste(drop.urls[0].toString()); drop.accept(); }
+                    }
+                }
+            }
+            Text {
+                visible: tasteDrop.containsDrag
+                anchors { horizontalCenter: mascotBox.horizontalCenter; bottom: dropZone.top; bottomMargin: 6 }
+                text: "let me taste it"
+                color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 15 * mascotWin.s; font.weight: Font.DemiBold
+            }
             Text {
                 anchors.horizontalCenter: mascotBox.horizontalCenter
-                y: 252 * mascotWin.s
+                y: mascotWin.headroom + 252 * mascotWin.s
                 visible: !(MochiConfig.mochiHideInFullscreen && MochiConfig.fullscreen) && !MochiWake.waving
-                    && mascotWin.my === 470 * mascotWin.s
+                    && mascotWin.my === 470 * mascotWin.s && !mascotBox.away
                 text: root.caption
                 color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 15 * mascotWin.s
             }
