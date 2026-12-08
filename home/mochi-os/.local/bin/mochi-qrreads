@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""mochi-qrreads: "the QR that reads you" demo (MOCHI-OS-4 #1, board G01).
+
+Runs only while the demo is open (the shell starts it and closes its stdin to stop it).
+Serves one page on this laptop's LAN address at a random port in 47810-47899. Someone scans the QR,
+the page reads what any website can read from their browser and shows it back to them;
+the same summary goes to the shell (one JSON line on stdout) for Priyansh's screen.
+
+  stdout: {"url": ..., "svg": ...}            once, at start
+          {"visit": {...}} / {"bye": id}      per scan; nothing else
+Nothing is stored or logged: no cookies, no access log, no file. A visit exists in memory
+until its page closes.
+"""
+import json
+import os
+import random
+import re
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VENV = os.path.expanduser("~/.local/share/mochi/venv")
+if os.path.realpath(sys.prefix) != os.path.realpath(VENV) and os.path.exists(os.path.join(VENV, "bin/python")):
+    os.execv(os.path.join(VENV, "bin/python"), [os.path.join(VENV, "bin/python")] + sys.argv)
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+import demos  # noqa: E402
+
+TRACKERS = 15   # a typical popular site fires about 10-20 third-party trackers; shown as an honest "about"
+
+PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>mochi</title>
+<style>
+:root{--ink:#4a3530;--soft:#8a6f66;--paper:#fffaf5;--dough:#f7e9de;--accent:#e07a6a;--mint:#cfe8d4;--butter:#ffe8a3}
+*{box-sizing:border-box}body{margin:0;font-family:ui-rounded,"Fredoka",system-ui,sans-serif;color:var(--ink);
+background:var(--paper) radial-gradient(circle,rgba(120,80,60,.09) 1.6px,transparent 1.7px) 0 0/12px 12px;padding:22px 16px 40px}
+h1{font-size:24px;margin:8px 0 2px}p{margin:4px 0;color:var(--soft)}
+.note{background:var(--butter);border:3px solid var(--ink);border-radius:18px;padding:10px 14px;color:var(--ink);margin:14px 0}
+.card{background:#fff;border:3px solid var(--ink);border-radius:22px;box-shadow:0 5px 0 var(--ink);padding:6px 16px;margin-top:14px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:2px dashed #e5d2c4}.row:last-child{border:0}
+.k{color:var(--soft)}.v{font-weight:600;text-align:right}
+.foot{margin-top:18px;font-size:14px}svg{display:block;margin:0 auto}
+</style></head><body>
+<svg width="96" height="84" viewBox="0 0 150 130"><path d="M14 120 C 8 60 40 14 75 14 C 110 14 142 60 136 120 C 112 128 38 128 14 120 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="5"/><circle cx="56" cy="68" r="6" fill="#4a3530"/><circle cx="94" cy="68" r="6" fill="#4a3530"/><ellipse cx="75" cy="88" rx="6" ry="7" fill="#4a3530"/><ellipse cx="40" cy="84" rx="10" ry="6" fill="#e07a6a"/><ellipse cx="110" cy="84" rx="10" ry="6" fill="#e07a6a"/></svg>
+<h1>what one scan gave away</h1>
+<div class="note">you scanned this yourself. here's what one tap reveals to any website. nothing is saved, and it's gone when you close this page.</div>
+<div class="card" id="list"><div class="row"><span class="k">reading…</span></div></div>
+<p class="foot">nothing was typed. you just scanned. every site you open can read all of this.</p>
+<script>
+const rows=[];const add=(k,v)=>{if(v)rows.push([k,v])};
+async function go(){
+ const ua=navigator.userAgent, d={ua, lang:(navigator.languages||[navigator.language]).join(", "),
+  tz:Intl.DateTimeFormat().resolvedOptions().timeZone||"", w:screen.width, h:screen.height, dpr:window.devicePixelRatio||1,
+  touch:navigator.maxTouchPoints||0, cores:navigator.hardwareConcurrency||0, mem:navigator.deviceMemory||0};
+ try{ if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues){
+   const h=await navigator.userAgentData.getHighEntropyValues(["model","platformVersion","fullVersionList"]);
+   d.model=h.model||""; d.platform=navigator.userAgentData.platform||""; d.platformVersion=h.platformVersion||"";
+   d.brands=(h.fullVersionList||[]).map(b=>b.brand+" "+b.version.split(".")[0]).filter(b=>!/not.a.brand|chromium/i.test(b)).join(", ");}}catch(e){}
+ try{ if(navigator.getBattery){const b=await navigator.getBattery(); d.battery=Math.round(b.level*100); d.charging=b.charging;}}catch(e){}
+ let r={}; try{ r=await (await fetch("/seen",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(d)})).json(); }catch(e){}
+ add("device",r.device); add("browser",r.browser); add("screen",r.screen); add("battery",r.battery);
+ add("rough location",r.where); add("language",d.lang); add("timezone",(d.tz||"").toLowerCase());
+ add("trackers a normal site would fire","about "+(r.trackers||15)+" (ad, analytics and social scripts that note you were here)");
+ document.getElementById("list").innerHTML=rows.map(([k,v])=>`<div class="row"><span class="k">${k}</span><span class="v">${String(v).replace(/[<>&]/g,"")}</span></div>`).join("");
+ addEventListener("pagehide",()=>navigator.sendBeacon("/bye",JSON.stringify({id:r.id})));
+}
+go();
+</script></body></html>"""
+
+
+def describe(d, ip, geo, own_ip):
+    ua = str(d.get("ua", ""))[:400]
+    os_name = ""
+    m = re.search(r"Android ([\d.]+)", ua)
+    if m:
+        os_name = f"android {m.group(1).split('.')[0]}"
+    elif re.search(r"iPhone|iPad", ua):
+        m = re.search(r"OS (\d+)[_\d]*", ua)
+        os_name = f"ios {m.group(1)}" if m else "ios"
+    elif "Windows" in ua:
+        os_name = "windows"
+    elif "Mac OS X" in ua:
+        os_name = "macos"
+    elif "Linux" in ua:
+        os_name = "linux"
+    if d.get("platform") and d.get("platformVersion") and d["platform"].lower() == "android":
+        os_name = f"android {str(d['platformVersion']).split('.')[0]}"
+    model = str(d.get("model", ""))[:60]
+    if not model and "iPhone" in ua:
+        model = "iphone"
+    if not model:
+        m = re.search(r"Android [\d.]+; ([^;)]+)\)", ua)
+        if m and m.group(1).strip() not in ("K", "wv"):
+            model = m.group(1).strip()
+    device = " · ".join(x for x in (model.lower(), os_name) if x) or "a phone"
+    browser = str(d.get("brands", ""))[:80]
+    if not browser:
+        for pat, name in ((r"EdgA?/(\d+)", "edge"), (r"SamsungBrowser/(\d+)", "samsung internet"), (r"Firefox/(\d+)", "firefox"),
+                          (r"FxiOS/(\d+)", "firefox"), (r"CriOS/(\d+)", "chrome"), (r"Chrome/(\d+)", "chrome"), (r"Version/(\d+).*Safari", "safari")):
+            m = re.search(pat, ua)
+            if m:
+                browser = f"{name} {m.group(1)}"
+                break
+    try:
+        w, h, r = int(d.get("w", 0)), int(d.get("h", 0)), float(d.get("dpr", 1) or 1)
+        screen = f"{round(w * r)} × {round(h * r)}" if w and h else ""
+    except (TypeError, ValueError):
+        screen = ""
+    bat = ""
+    if isinstance(d.get("battery"), (int, float)):
+        bat = f"{int(d['battery'])}% · {'charging' if d.get('charging') else 'not charging'}"
+    else:
+        bat = "this browser hides it (many show it)"
+    import ipaddress
+    try:
+        private = ipaddress.ip_address(ip).is_private
+    except ValueError:
+        private = True
+    if private:
+        where = "on this wi-fi. a real website sees your public ip, which gives away your city and internet provider"
+    else:
+        c = geo.country(ip) if geo else "?"
+        where = c if c and c != "?" else "unknown"
+    return {"device": device, "browser": browser.lower(), "screen": screen, "battery": bat,
+            "where": where, "lang": str(d.get("lang", ""))[:60].lower(), "tz": str(d.get("tz", ""))[:40].lower(),
+            "trackers": TRACKERS}
+
+
+def main():
+    ip = demos.lan_ip()
+    if not ip:
+        print(json.dumps({"error": "not on a network"}), flush=True)
+        return 1
+    geo = demos.geo()
+    visits = {}
+    lock = threading.Lock()
+
+    class H(BaseHTTPRequestHandler):
+        server_version = "mochi"
+        sys_version = ""
+
+        def log_message(self, *a):      # no access log, on purpose
+            pass
+
+        def _send(self, code, body, ctype):
+            b = body.encode() if isinstance(body, str) else body
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            if self.path in ("/", "/index.html"):
+                self._send(200, PAGE, "text/html; charset=utf-8")
+            else:
+                self._send(404, "", "text/plain")
+
+        def _body(self):
+            n = min(int(self.headers.get("Content-Length") or 0), 16384)
+            try:
+                return json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                return {}
+
+        def do_POST(self):
+            if self.path == "/seen":
+                info = describe(self._body(), self.client_address[0], geo, ip)
+                with lock:
+                    vid = f"{random.getrandbits(32):08x}"
+                    visits[vid] = True
+                info["id"] = vid
+                print(json.dumps({"visit": info}), flush=True)
+                self._send(200, json.dumps(info), "application/json")
+            elif self.path == "/bye":
+                vid = str(self._body().get("id", ""))[:16]
+                with lock:
+                    known = visits.pop(vid, None)
+                if known:
+                    print(json.dumps({"bye": vid}), flush=True)
+                self._send(204, "", "text/plain")
+            else:
+                self._send(404, "", "text/plain")
+
+    srv = None
+    for _ in range(20):
+        port = random.randint(47810, 47899)   # the root script opens only this range, local networks only
+        try:
+            srv = ThreadingHTTPServer((ip, port), H)
+            break
+        except OSError:
+            continue
+    if not srv:
+        print(json.dumps({"error": "no free port"}), flush=True)
+        return 1
+    srv.daemon_threads = True
+    url = f"http://{ip}:{port}/"
+    print(json.dumps({"url": url, "svg": demos.qr_svg(url)}), flush=True)
+
+    def watch_stdin():              # the shell closes our stdin (or dies): stop serving
+        try:
+            while sys.stdin.read(1):
+                pass
+        except OSError:
+            pass
+        srv.shutdown()
+    threading.Thread(target=watch_stdin, daemon=True).start()
+    srv.serve_forever(poll_interval=1.0)
+    srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
