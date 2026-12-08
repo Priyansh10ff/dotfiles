@@ -24,6 +24,7 @@ import time
 HOME = os.path.expanduser("~")
 CONF = os.path.join(HOME, ".config/mochi/config.json")
 STATE = os.path.join(HOME, ".local/state/mochi/app-style.json")
+LISTCACHE = os.path.join(HOME, ".local/state/mochi/app-style-list.json")   # the settings page shows this at once
 RECIPES = os.path.join(HOME, ".local/share/mochi/app-themes")
 CURSOR, CURSOR_SIZE = "Bibata-Modern-Classic", 24          # what Hyprland shows (end-4's setcursor)
 UI_FONT_GTK, UI_FONT_QT = "Fredoka Medium 10", "Fredoka,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1,Medium"
@@ -468,6 +469,7 @@ def main(argv):
         st["known"] = {r["id"]: {"kind": r["kind"], "level": r["level"], "recipe": r["status"]} for r in rows}
         st["at"] = int(time.time())
         save(STATE, st)
+        save(LISTCACHE, rows)
         counts = {l: sum(1 for r in rows if r["level"] == l) for l in ("full", "themed", "frame")}
         print(f"mochi-style-apps: {counts['full']} full, {counts['themed']} themed, {counts['frame']} frame only · flatpak: {lf} · kvantum runtime: {kv}")
         return 0
@@ -497,6 +499,7 @@ def main(argv):
     if a[0] == "--list":
         rows = survey()
         if "--json" in a:
+            save(LISTCACHE, rows)
             print(json.dumps(rows)); return 0
         for r in rows:
             print(f"{r['level']:7} {r['name'][:28]:28} {r['kind']:12} {r['note']}")

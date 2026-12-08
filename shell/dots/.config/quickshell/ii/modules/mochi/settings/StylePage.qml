@@ -27,6 +27,11 @@ ColumnLayout {
     })
     function levelColor(l) { return l === "full" ? Mochi.mint : l === "themed" ? Mochi.butter : Mochi.dough; }
 
+    // last known list first (instant), then the fresh one from the helper replaces it
+    FileView {
+        path: `${Quickshell.env("HOME")}/.local/state/mochi/app-style-list.json`
+        onLoaded: { if (!page.apps.length) { try { page.apps = JSON.parse(text()); } catch (e) {} } }
+    }
     Process {
         id: lister
         running: true
