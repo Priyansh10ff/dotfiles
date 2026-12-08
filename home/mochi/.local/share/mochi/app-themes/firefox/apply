@@ -1,0 +1,16 @@
+# userChrome.css in each Firefox profile + the pref that lets Firefox read it. Marked blocks only.
+ini="$HOME/.mozilla/firefox/profiles.ini"
+[ -f "$ini" ] || { echo "waiting: open firefox once (no profile yet)"; exit 0; }
+n=0
+for p in $(sed -n 's/^Path=//p' "$ini"); do
+    case "$p" in /*) d="$p" ;; *) d="$HOME/.mozilla/firefox/$p" ;; esac
+    [ -d "$d" ] || continue
+    mkdir -p "$d/chrome"
+    touch "$d/chrome/userChrome.css" "$d/user.js"
+    sed -i '/\/\* mochi-theme start \*\//,/\/\* mochi-theme end \*\//d' "$d/chrome/userChrome.css"
+    cat "$MOCHI_RECIPE/userChrome.css" >> "$d/chrome/userChrome.css"
+    sed -i '/\/\/ mochi-theme$/d' "$d/user.js"
+    echo 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true); // mochi-theme' >> "$d/user.js"
+    n=$((n + 1))
+done
+echo "styled $n profile(s), at the next start"

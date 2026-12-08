@@ -1,0 +1,3 @@
+. "$MOCHI_RECIPE/../_lib/chromium.sh"
+if [ "$MOCHI_APP" = com.brave.Browser ]; then mochi_chromium revert "$HOME/.var/app/com.brave.Browser/config" brave-flags.conf
+else mochi_chromium revert "$HOME/.config" brave-flags.conf; fi

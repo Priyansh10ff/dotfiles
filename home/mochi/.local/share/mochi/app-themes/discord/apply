@@ -1,0 +1,16 @@
+for d in "$HOME/.config/vesktop/themes" "$HOME/.var/app/dev.vencord.Vesktop/config/vesktop/themes" "$HOME/.config/Vencord/themes"; do
+    [ -d "$(dirname "$d")" ] || continue
+    mkdir -p "$d"
+    cat > "$d/mochi.theme.css" <<'C'
+/**
+ * @name Mochi
+ * @description Mochi paper and ink (made by mochi-style-apps)
+ */
+.theme-light, :root {
+  --background-primary: #fffaf5; --background-secondary: #f7e9de; --background-tertiary: #e5d2c4;
+  --text-normal: #4a3530; --header-primary: #4a3530; --interactive-normal: #4a3530;
+  --brand-500: #e07a6a; --brand-experiment: #e07a6a;
+}
+C
+done
+echo "pick mochi under settings > themes"

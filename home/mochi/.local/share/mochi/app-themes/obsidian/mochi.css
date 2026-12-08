@@ -1,0 +1,4 @@
+.theme-light {
+  --background-primary: #fffaf5; --background-secondary: #f7e9de; --text-normal: #4a3530;
+  --interactive-accent: #e07a6a; --text-accent: #d9604f; --background-modifier-border: #4a3530;
+}

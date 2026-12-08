@@ -56,6 +56,33 @@ def render(text, wallpaper):
 FIXED_GTK = {"#374B3E": "#cfe8d4", "#D1E9D6": "#4a3530", "#B5CCBA": "#4f8f5e"}
 
 
+def style_on(key, default=True):
+    """MOCHI-STYLE switches in ~/.config/mochi/config.json ("appStyle": {...}); missing = default."""
+    try:
+        v = (json.loads((CONFIG / "mochi/config.json").read_text()).get("appStyle") or {}).get(key, default)
+    except Exception:
+        return default
+    return v is not False if default else v is True
+
+
+def add_shapes(css, folder, name):
+    """MOCHI-STYLE layer 1: the Mochi shapes block (pill buttons, K11 switches...) next to gtk.css.
+    Written as a file in the same folder so Flatpak apps (which see ~/.config/gtk-*) get it too."""
+    target = folder / "mochi-shapes.css"
+    if not style_on("shapes"):
+        if target.exists():
+            target.unlink()
+        return css
+    src = MOCHI / "gtk"
+    try:
+        block = (src / "common.css").read_text() + (src / ("gtk4-extra.css" if name == "gtk4" else "gtk3-extra.css")).read_text()
+    except OSError:
+        return css
+    folder.mkdir(parents=True, exist_ok=True)
+    target.write_text(block)
+    return css.rstrip() + "\n\n/* Mochi shapes (MOCHI-STYLE): switch off with appStyle.shapes = false */\n@import 'mochi-shapes.css';\n"
+
+
 def render_matugen_templates():
     cfg_path = CONFIG / "matugen/config.toml"
     if not cfg_path.exists():
@@ -81,6 +108,8 @@ def render_matugen_templates():
                 out = out.replace(dark, mochi)
         if missing:
             print(f"mochi: {name}: unknown colours {sorted(missing)}, left as-is", file=sys.stderr)
+        if name in ("gtk3", "gtk4"):
+            out = add_shapes(out, dst.parent, name)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(out)
         print(f"mochi: rendered {name}")

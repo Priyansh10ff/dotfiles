@@ -1,0 +1,6 @@
+. "$MOCHI_RECIPE/../_lib/chromium.sh"
+case "$MOCHI_APP" in
+    com.google.Chrome) mochi_chromium apply "$HOME/.var/app/com.google.Chrome/config" chrome-flags.conf ;;
+    chromium) mochi_chromium apply "$HOME/.config" chromium-flags.conf ;;
+    *) mochi_chromium apply "$HOME/.config" chrome-flags.conf ;;
+esac

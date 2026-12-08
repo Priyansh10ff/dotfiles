@@ -1,0 +1,4 @@
+flatpak:com.google.Chrome
+desktop:google-chrome
+desktop:chromium
+command:chromium

@@ -1,0 +1,22 @@
+# only with spicetify already installed (it is never installed for you)
+t="$(spicetify path userdata 2>/dev/null)/Themes/Mochi"
+mkdir -p "$t"
+cat > "$t/color.ini" <<'C'
+[Mochi]
+text = 4a3530
+subtext = 8a6f66
+main = fffaf5
+sidebar = f7e9de
+player = f7e9de
+card = ffffff
+shadow = e5d2c4
+selected-row = 4a3530
+button = e07a6a
+button-active = d9604f
+button-disabled = c9b2a6
+tab-active = ffe8a3
+notification = cfe8d4
+notification-error = ffd9d2
+misc = e5d2c4
+C
+spicetify config current_theme Mochi color_scheme Mochi >/dev/null && spicetify apply -n >/dev/null && echo "applied"

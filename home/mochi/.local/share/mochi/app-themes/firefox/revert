@@ -1,0 +1,8 @@
+ini="$HOME/.mozilla/firefox/profiles.ini"
+[ -f "$ini" ] || { echo "nothing to revert"; exit 0; }
+for p in $(sed -n 's/^Path=//p' "$ini"); do
+    case "$p" in /*) d="$p" ;; *) d="$HOME/.mozilla/firefox/$p" ;; esac
+    [ -f "$d/chrome/userChrome.css" ] && sed -i '/\/\* mochi-theme start \*\//,/\/\* mochi-theme end \*\//d' "$d/chrome/userChrome.css"
+    [ -f "$d/user.js" ] && sed -i '/\/\/ mochi-theme$/d' "$d/user.js"
+done
+echo reverted

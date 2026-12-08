@@ -1,0 +1,13 @@
+/* mochi-theme start */
+:root {
+  --toolbar-bgcolor: #fffaf5 !important; --toolbar-color: #4a3530 !important;
+  --tab-selected-bgcolor: #fffaf5 !important; --lwt-accent-color: #f7e9de !important;
+  --toolbar-field-background-color: #ffffff !important; --toolbar-field-color: #4a3530 !important;
+  --toolbar-field-focus-border-color: #e07a6a !important;
+}
+#navigator-toolbox { background: #f7e9de !important; border-bottom: 3px solid #4a3530 !important; }
+.tab-background { border-radius: 14px !important; }
+.tab-background[selected] { border: 2.5px solid #4a3530 !important; box-shadow: 0 3px 0 #4a3530 !important; }
+#urlbar-background { border: 2.5px solid #4a3530 !important; border-radius: 999px !important; }
+#urlbar[focused] #urlbar-background { border-color: #e07a6a !important; }
+/* mochi-theme end */
