@@ -116,5 +116,6 @@ Singleton {
         function status(): string { return JSON.stringify({ connected: root.connected, off: root.off, friends: root.friends.map(f => [f.name, f.online]), visitors: root.visitors.length, asks: root.asks.length }); }
         function sendPick(paths: string): void { root.offerFiles(paths.split("\n")); }
         function answer(id: string, ok: bool): void { root.answer(id, ok); }
+        function clearReceived(): void { root.clearReceived(); }
     }
 }

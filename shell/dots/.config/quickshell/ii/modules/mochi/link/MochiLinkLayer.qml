@@ -614,6 +614,13 @@ Scope {
                     width: parent.width; height: parent.height - 6 * root.u
                     radius: 24 * root.u; color: Mochi.paper; border.width: Mochi.border; border.color: Mochi.ink
                     Text { x: 18 * root.u; y: 14 * root.u; text: "received"; color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 16 * root.u; font.weight: Font.Bold }
+                    Text { // MOCHI-WIN #2: forget the list (the files stay in ~/Downloads/mochi)
+                        anchors { right: parent.right; rightMargin: 18 * root.u }
+                        y: 16 * root.u
+                        text: "clear"; color: rcl.containsMouse ? Mochi.ink : Mochi.inkSoft
+                        font.family: Mochi.font; font.pixelSize: 13 * root.u; font.underline: rcl.containsMouse
+                        MouseArea { id: rcl; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: MochiLink.clearReceived() }
+                    }
                     Item {
                         id: rpile
                         x: 40 * root.u; y: 50 * root.u

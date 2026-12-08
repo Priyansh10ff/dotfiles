@@ -131,7 +131,16 @@ RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         spacing: 12
-        Text { text: "wi-fi radar"; color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 26; font.weight: Font.DemiBold }
+        RowLayout {
+            Layout.fillWidth: true
+            Text { text: "wi-fi radar"; color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 26; font.weight: Font.DemiBold }
+            Item { Layout.fillWidth: true }
+            Text { // MOCHI-WIN #2: forget unnamed devices seen before (named ones stay)
+                text: "forget unnamed history"; color: rfm.containsMouse ? Mochi.ink : Mochi.inkSoft
+                font.family: Mochi.font; font.pixelSize: 13; font.underline: rfm.containsMouse
+                MouseArea { id: rfm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: MochiRecents.clear(["radar"]) }
+            }
+        }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: !root.scan ? "looking…" : root.scan.network ? `${root.scan.network.label} · ${root.scan.network.cidr}` : (root.scan.note ?? "")

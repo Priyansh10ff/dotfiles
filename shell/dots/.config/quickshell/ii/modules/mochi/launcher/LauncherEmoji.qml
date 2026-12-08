@@ -40,6 +40,8 @@ Item {
         id: recentFile
         path: `${Quickshell.env("HOME")}/.local/state/mochi/emoji-recent.json`
         printErrors: false
+        watchChanges: true                       // MOCHI-WIN: "clear recents" empties it from outside
+        onFileChanged: reload()
         onLoaded: {
             try { root.recent = JSON.parse(recentFile.text()) ?? []; } catch (e) { root.recent = []; }
         }
@@ -76,8 +78,10 @@ Item {
     function pick(x) {
         if (!x) return;
         Quickshell.execDetached(["wl-copy", "--", x.e]);
-        root.recent = [x.e].concat(root.recent.filter(e => e !== x.e)).slice(0, 32);
-        recentFile.setText(JSON.stringify(root.recent));
+        if (MochiRecents.keep) {                 // MOCHI-WIN: "don't keep recents"
+            root.recent = [x.e].concat(root.recent.filter(e => e !== x.e)).slice(0, 32);
+            recentFile.setText(JSON.stringify(root.recent));
+        }
         root.done();
     }
 
@@ -138,6 +142,19 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.category = chip.modelData.g
                         }
+                    }
+                }
+                Rectangle { // MOCHI-WIN #2: clear recent emoji
+                    visible: root.category === -1 && root.recent.length > 0 && root.query.trim() === ""
+                    implicitWidth: clearLabel.implicitWidth + 24
+                    implicitHeight: 28
+                    radius: 14
+                    color: clearMouse.containsMouse ? Mochi.accent : "transparent"
+                    border.width: 2; border.color: Mochi.ink
+                    Text { id: clearLabel; anchors.centerIn: parent; text: "clear"; color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 13 }
+                    MouseArea {
+                        id: clearMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: { root.recent = []; recentFile.setText("[]"); }
                     }
                 }
             }

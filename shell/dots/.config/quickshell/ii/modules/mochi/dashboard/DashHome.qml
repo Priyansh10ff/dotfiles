@@ -134,6 +134,7 @@ RowLayout {
                     onClicked: MochiOs.open(modelData.p)
                 }
             }
+            OsButton { text: "clear recents"; size: 13; onClicked: MochiRecents.askOpen = true } // MOCHI-WIN #2
         }
     }
 
