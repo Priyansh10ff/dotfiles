@@ -41,7 +41,13 @@ Singleton {
         hello = true;
         helloTimer.restart();
     }
-    Timer { id: helloTimer; interval: 3800; onTriggered: { root.hello = false; root.greeting = ""; } }
+    // MOCHI-OS-4: any other line in the same bubble + wave (walk-away "bye", pocket mochi's delivery)
+    function say(text, ms) {
+        if (MochiConfig.livingMochi === false) return;
+        greeting = text; hello = true;
+        helloTimer.interval = ms ?? 3800; helloTimer.restart();
+    }
+    Timer { id: helloTimer; interval: 3800; onTriggered: { root.hello = false; root.greeting = ""; interval = 3800; } }
 
     function start() {
         waving = true;
