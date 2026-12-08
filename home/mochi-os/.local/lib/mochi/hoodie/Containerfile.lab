@@ -1,0 +1,8 @@
+# Mochi hoodie lab (MOCHI-OS #26): a small starter set only. Add more from inside the lab.
+FROM docker.io/library/archlinux:latest
+RUN pacman -Sy --noconfirm --needed nmap curl whois bind openbsd-netcat tcpdump python proxychains-ng \
+        iproute2 iputils less nano && pacman -Scc --noconfirm
+COPY proxychains.conf /etc/proxychains.conf
+COPY lab-motd /etc/motd
+ENV HOME=/home/lab
+WORKDIR /home/lab

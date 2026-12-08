@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""mochi-hoodie: the hoodie lab (MOCHI-OS #26). Rootless podman, no root.
+
+  mochi-hoodie up [tor|direct]   build the images once, start the lab (default route: tor)
+  mochi-hoodie shell             a shell inside the lab (kitty runs this)
+  mochi-hoodie status            JSON
+  mochi-hoodie stop              stop the containers (the lab home stays)
+  mochi-hoodie destroy           remove containers, network and the lab home
+  mochi-hoodie mac on|off        Wi-Fi MAC randomisation (NetworkManager; reconnects Wi-Fi)
+
+Isolation: the lab container never mounts your home. Its home is
+~/.local/share/mochi/lab/home; ~/lab-share is the one shared folder (/home/lab/share).
+Route "tor": the lab sits only on the internal network mochi-lab-int (no route out); the tor
+sidecar is on that network and the normal one, so the only way out is its SOCKS port
+(kill switch by design). Route "direct": the lab is on the normal network.
+GUI apps from the lab draw through the passed Wayland socket.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+LIB = os.path.expanduser("~/.local/lib/mochi/hoodie")
+LABHOME = os.path.join(HOME, ".local/share/mochi/lab/home")
+SHARE = os.path.join(HOME, "lab-share")
+STATE = os.path.join(HOME, ".local/state/mochi/hoodie.json")
+NET = "mochi-lab-int"
+LAB, TOR = "mochi-lab", "mochi-tor"
+IMG_LAB, IMG_TOR = "localhost/mochi-lab:latest", "localhost/mochi-tor:latest"
+XDG = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+
+
+def pm(*args, check=False, capture=True):
+    r = subprocess.run(["podman", *args], capture_output=capture, text=True)
+    if check and r.returncode:
+        sys.exit(f"podman {' '.join(args)} failed:\n{r.stderr}")
+    return r
+
+
+def state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(s):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".tmp", "w") as f:
+        json.dump(s, f)
+    os.replace(STATE + ".tmp", STATE)
+
+
+def exists(kind, name):
+    return pm(kind, "exists", name).returncode == 0
+
+
+def running(name):
+    r = pm("inspect", "-f", "{{.State.Running}}", name)
+    return r.returncode == 0 and r.stdout.strip() == "true"
+
+
+def build():
+    for img, cf in ((IMG_TOR, "Containerfile.tor"), (IMG_LAB, "Containerfile.lab")):
+        if not exists("image", img):
+            print(f"building {img} (once)…", flush=True)
+            real = os.path.realpath(os.path.join(LIB, cf))     # stow links: build from the real folder
+            pm("build", "-t", img, "-f", real, os.path.dirname(real), check=True, capture=False)
+
+
+def wifi_conn():
+    for line in subprocess.run(["nmcli", "-t", "-f", "NAME,TYPE", "con", "show", "--active"],
+                               capture_output=True, text=True).stdout.splitlines():
+        name, _, typ = line.rpartition(":")
+        if typ == "802-11-wireless":
+            return name
+    return None
+
+
+def mac_state():
+    c = wifi_conn()
+    if not c:
+        return "no wifi"
+    v = subprocess.run(["nmcli", "-g", "802-11-wireless.cloned-mac-address", "con", "show", c],
+                       capture_output=True, text=True).stdout.strip()
+    return "random" if v == "random" else "real"
+
+
+def cmd_up(route):
+    if route not in ("tor", "direct"):
+        sys.exit("route: tor or direct")
+    build()
+    os.makedirs(LABHOME, exist_ok=True)
+    os.makedirs(SHARE, exist_ok=True)
+    s = state()
+    if exists("container", LAB) and s.get("route") != route:
+        pm("rm", "-f", LAB)
+    if not exists("network", NET):
+        pm("network", "create", "--internal", "--subnet", "10.89.66.0/24", NET, check=True)
+    wl = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+    if route == "tor":
+        if not exists("container", TOR):
+            pm("create", "--name", TOR, "--network", f"{NET}:ip=10.89.66.2", "--network", "podman", "--label", "mochi=hoodie",
+               IMG_TOR, check=True)
+        if not running(TOR):
+            pm("start", TOR, check=True)
+    if not exists("container", LAB):
+        nets = ["--network", NET] if route == "tor" else ["--network", "podman"]
+        pm("create", "--name", LAB, "--hostname", "lab", *nets,
+           "--cap-add", "NET_RAW", "--cap-add", "NET_ADMIN",
+           "-v", f"{LABHOME}:/home/lab:Z", "-v", f"{SHARE}:/home/lab/share:z",
+           "-v", f"{XDG}/{wl}:/tmp/xdg/{wl}", "-e", "XDG_RUNTIME_DIR=/tmp/xdg", "-e", f"WAYLAND_DISPLAY={wl}",
+           "-e", "QT_QPA_PLATFORM=wayland", "-e", "GDK_BACKEND=wayland", "-e", "MOZ_ENABLE_WAYLAND=1",
+           "-e", f"MOCHI_ROUTE={route}", "-e", "TERM=xterm-256color",
+           "--label", "mochi=hoodie", IMG_LAB, "sleep", "infinity", check=True)
+    if not running(LAB):
+        pm("start", LAB, check=True)
+    # one-time lab home setup: prompt, motd, the px helper
+    rc = os.path.join(LABHOME, ".bashrc")
+    if not os.path.exists(rc):
+        with open(rc, "w") as f:
+            f.write('cat /etc/motd\nPS1="\\[\\e[1;35m\\]lab\\[\\e[0m\\] ❯ "\n'
+                    'alias px="proxychains -q"\ncd ~\n')
+    save_state({"route": route, "up": True})
+    print(json.dumps(status()))
+
+
+def status():
+    s = state()
+    return {"up": running(LAB), "built": exists("image", IMG_LAB), "route": s.get("route", "tor"),
+            "torUp": running(TOR), "mac": mac_state(), "labHome": LABHOME, "share": SHARE}
+
+
+def cmd_shell():
+    if not running(LAB):
+        cmd_up(state().get("route", "tor"))
+    os.execvp("podman", ["podman", "exec", "-it", "-w", "/home/lab", LAB, "bash", "--rcfile", "/home/lab/.bashrc"])
+
+
+def cmd_stop():
+    pm("stop", "-t", "2", LAB)
+    pm("stop", "-t", "2", TOR)
+    s = state()
+    s["up"] = False
+    save_state(s)
+
+
+def cmd_destroy():
+    pm("rm", "-f", "-t", "2", LAB)
+    pm("rm", "-f", "-t", "2", TOR)
+    if exists("network", NET):
+        pm("network", "rm", NET)
+    real = os.path.realpath(LABHOME)
+    if real.endswith("/mochi/lab/home") and os.path.isdir(real):
+        # files made by root inside the lab are owned by sub-uids: remove them inside the user namespace
+        subprocess.run(["podman", "unshare", "rm", "-rf", "--one-file-system", real])
+    save_state({"up": False})
+    print("lab destroyed (images kept for next time; ~/lab-share kept)")
+
+
+def cmd_mac(on):
+    c = wifi_conn()
+    if not c:
+        sys.exit("no active Wi-Fi connection")
+    subprocess.run(["nmcli", "con", "modify", c, "802-11-wireless.cloned-mac-address",
+                    "random" if on == "on" else "preserve"], check=True)
+    subprocess.run(["nmcli", "con", "up", c])        # reconnects Wi-Fi
+    print(mac_state())
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        print(__doc__)
+        return
+    if shutil.which("podman") is None:
+        sys.exit("podman is not installed")
+    if a[0] == "up":
+        return cmd_up(a[1] if len(a) > 1 else state().get("route", "tor"))
+    if a[0] == "shell":
+        return cmd_shell()
+    if a[0] == "status":
+        print(json.dumps(status()))
+        return
+    if a[0] == "stop":
+        return cmd_stop()
+    if a[0] == "destroy":
+        return cmd_destroy()
+    if a[0] == "mac" and len(a) == 2 and a[1] in ("on", "off"):
+        return cmd_mac(a[1])
+    print(__doc__)
+
+
+if __name__ == "__main__":
+    main()
