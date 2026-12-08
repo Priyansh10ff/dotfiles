@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""mochi-shouts: "what your phone shouts" demo (MOCHI-OS-4 #4-D, board G03).
+
+Runs only while the demo's "listen" is on (the shell starts it; closing our stdin stops it).
+Only on a network Priyansh marked as his in the radar; otherwise it prints why and exits.
+
+  stdout, one JSON line every few seconds:
+    {"mode": "monitor"|"passive", "why": "...", "net": "<label>",
+     "phones": [{"id": "…ab:cd", "random": bool, "asks": ["home-5g", ...], "seen": secs ago}],   (monitor only)
+     "wifi": ["network names nearby"], "bt": [{"id": "…ab:cd", "name": "...", "rssi": -60}]}
+
+Monitor mode: `sudo -n /usr/local/lib/mochi/mochi-monitor listen` (installed by
+scripts/mochi-os-root.sh). That root helper adds a temporary monitor interface, prints probe
+requests (shortened MACs only) and removes the interface when we close it or after 5 minutes.
+Without it: passive only (nearby network names from NetworkManager, Bluetooth names from BlueZ).
+Nothing is stored: everything lives in this process's memory and is gone when it exits.
+"""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+
+VENV = os.path.expanduser("~/.local/share/mochi/venv")
+if os.path.realpath(sys.prefix) != os.path.realpath(VENV) and os.path.exists(os.path.join(VENV, "bin/python")):
+    os.execv(os.path.join(VENV, "bin/python"), [os.path.join(VENV, "bin/python")] + sys.argv)
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+import demos  # noqa: E402
+
+HELPER = "/usr/local/lib/mochi/mochi-monitor"
+LOG = os.path.expanduser("~/.local/state/mochi/demos.log")
+
+
+def log(msg):
+    """one line on why the full demo isn't available (no device data ever goes here)"""
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def say(d):
+    print(json.dumps(d), flush=True)
+
+
+def radar_channel():
+    """the Wi-Fi's channel if it is a DFS (radar) channel, where phones may not send probe requests, else 0"""
+    try:
+        out = subprocess.run(["iw", "dev"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    for m in __import__("re").finditer(r"channel (\d+) \((\d+) MHz\)", out):
+        ch, mhz = int(m.group(1)), int(m.group(2))
+        if 5250 <= mhz <= 5730:            # U-NII-2A/2C: channels 52-144
+            return ch
+    return 0
+
+
+def wifi_names():
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "SSID", "dev", "wifi", "list", "--rescan", "no"],
+                             capture_output=True, text=True, timeout=8).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = []
+    for line in out.splitlines():
+        n = line.replace("\\:", ":").strip()
+        if n and n not in names:
+            names.append(n)
+    return names[:40]
+
+
+async def main():
+    net, mine = demos.network_mine()
+    if not net:
+        say({"mode": "off", "why": "not on a network"})
+        return
+    if mine is not True:
+        say({"mode": "off", "net": net.get("label", ""),
+             "why": "only on a network you marked as yours (open the radar and answer \"is this your network?\")"})
+        return
+
+    phones = {}       # short id -> {"asks": [], "random": bool, "t": last seen}
+    mode, why = "passive", ""
+    proc = None
+    if os.path.exists(HELPER):
+        try:
+            proc = await asyncio.create_subprocess_exec("sudo", "-n", HELPER, "listen",
+                                                        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                        stderr=asyncio.subprocess.DEVNULL)
+        except OSError as e:
+            why = f"monitor helper didn't start ({e})"
+    else:
+        why = "monitor mode isn't set up (run scripts/mochi-os-root.sh)"
+
+    async def read_monitor():
+        nonlocal mode, why
+        while True:
+            line = await proc.stdout.readline()
+            if not line:
+                break
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("ready"):
+                mode = "monitor"
+                ch = radar_channel()
+                if ch:
+                    why = (f"your wi-fi is on channel {ch}, a radar channel where phones only listen, so they don't shout here. "
+                           "it hears them when the laptop is on 2.4 ghz or 5 ghz channels 36-48 / 149-165")
+                    log(f"phone demo: monitor mode on, but channel {ch} is a DFS channel: no probe requests there")
+            elif m.get("error"):
+                why = str(m["error"])[:160]
+                log("phone demo: monitor mode unavailable, passive only: " + why)
+            elif m.get("id"):
+                p = phones.setdefault(m["id"], {"asks": [], "random": bool(m.get("random")), "t": 0})
+                p["t"] = time.time()
+                s = str(m.get("ssid", ""))[:32]
+                if s and s not in p["asks"]:
+                    p["asks"].append(s)
+                    p["asks"] = p["asks"][-12:]
+        rc = await proc.wait()
+        if mode != "monitor" and not why:
+            why = "monitor mode was refused" if rc else "monitor helper stopped"
+            log("phone demo: " + why + ", passive only")
+        mode = "passive"
+
+    if proc:
+        mon_task = asyncio.ensure_future(read_monitor())   # keep a reference  # noqa: F841
+    elif why:
+        log("phone demo: " + why + ", passive only")
+
+    bus = None
+    try:
+        bus = await demos.bt_bus()
+    except Exception:
+        pass
+
+    stop = asyncio.get_running_loop().create_future()
+
+    def on_stdin():
+        if not sys.stdin.buffer.read1(1024) and not stop.done():
+            stop.set_result(1)
+    asyncio.get_running_loop().add_reader(sys.stdin.fileno(), on_stdin)
+
+    while not stop.done():
+        bt = []
+        if bus:
+            try:
+                devs = await demos.bt_scan(bus, 4.0) or []
+                for d in devs:
+                    if d["rssi"] is None or d["paired"]:
+                        continue
+                    name = d["name"] if d["name"] and d["name"].replace("-", ":").upper() != d["addr"].upper() else ""
+                    bt.append({"id": demos.short_mac(d["addr"]), "name": name, "rssi": d["rssi"]})
+                bt.sort(key=lambda x: (not x["name"], -(x["rssi"] or -200)))
+            except Exception:
+                pass
+        now = time.time()
+        for k in [k for k, p in phones.items() if now - p["t"] > 300]:
+            phones.pop(k)
+        shown = sorted(({"id": k, "random": p["random"], "asks": p["asks"], "seen": int(now - p["t"])}
+                        for k, p in phones.items() if p["asks"]), key=lambda x: x["seen"])[:12]
+        say({"mode": mode, "why": why, "net": net.get("label", ""), "phones": shown,
+             "wifi": wifi_names(), "bt": bt[:20]})
+        try:
+            await asyncio.wait_for(asyncio.shield(stop), 4)
+        except asyncio.TimeoutError:
+            pass
+
+    if proc and proc.returncode is None:
+        try:
+            proc.stdin.close()          # the helper removes its monitor interface on stdin close
+            await asyncio.wait_for(proc.wait(), 6)
+        except (asyncio.TimeoutError, OSError):
+            pass
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

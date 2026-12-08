@@ -1,0 +1,173 @@
+#!/usr/bin/python3 -I
+"""mochi-monitor: the one root piece of "what your phone shouts" (MOCHI-OS-4 #4-D).
+Installed root-owned to /usr/local/lib/mochi/mochi-monitor by scripts/mochi-os-root.sh; Priyansh's
+user may run exactly `sudo -n /usr/local/lib/mochi/mochi-monitor listen` and `... cleanup`.
+
+  listen   adds a temporary monitor interface "mochimon0" next to the normal Wi-Fi interface
+           (the connection stays up), prints Wi-Fi probe requests as JSON lines
+           {"id": "…ab:cd", "random": bool, "ssid": "home-5g"}, and removes the interface when
+           stdin closes, on any signal, or after 5 minutes at most. Never more than that.
+  cleanup  removes mochimon0 if a crash left it behind. Nothing else.
+
+It never changes the normal interface's mode, never transmits, never stores anything, and only
+ever prints the last two bytes of a MAC address. Without arguments it does nothing.
+"""
+import json
+import os
+import re
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+IFACE = "mochimon0"
+MAX_SECONDS = 300
+IW = "/usr/bin/iw"
+IP = "/usr/bin/ip"
+
+
+def say(d):
+    try:
+        sys.stdout.write(json.dumps(d) + "\n")
+        sys.stdout.flush()
+    except (BrokenPipeError, OSError):
+        raise SystemExit(0)
+
+
+def run(*cmd):
+    return subprocess.run(list(cmd), capture_output=True, text=True, timeout=10)
+
+
+def exists():
+    return os.path.exists(f"/sys/class/net/{IFACE}")
+
+
+def remove():
+    if exists():
+        run(IW, "dev", IFACE, "del")
+    if exists():                       # last resort: the same interface via ip
+        run(IP, "link", "delete", IFACE)
+    return not exists()
+
+
+def wifi_phy():
+    for n in sorted(os.listdir("/sys/class/net")):
+        if n == IFACE:
+            continue
+        p = f"/sys/class/net/{n}/phy80211"
+        if os.path.exists(p):
+            return os.path.basename(os.path.realpath(p))
+    return None
+
+
+def short(mac):
+    return "…" + ":".join(f"{b:02x}" for b in mac[-2:])
+
+
+def probe_requests(frame):
+    """(source mac bytes, ssid) from one radiotap + 802.11 frame, or None"""
+    if len(frame) < 8 or frame[0] != 0:
+        return None
+    rt_len = struct.unpack_from("<H", frame, 2)[0]
+    f = frame[rt_len:]
+    if len(f) < 24:
+        return None
+    fc = f[0]
+    if (fc >> 2) & 3 != 0 or (fc >> 4) & 0xF != 4:          # management / probe request only
+        return None
+    src = f[10:16]
+    i, body = 24, f
+    while i + 2 <= len(body):
+        eid, ln = body[i], body[i + 1]
+        if i + 2 + ln > len(body):
+            break
+        if eid == 0:
+            raw = bytes(body[i + 2:i + 2 + ln])
+            if not raw or set(raw) == {0}:
+                return None                                   # "anyone there?": no name
+            ssid = raw.decode("utf-8", "replace")
+            ssid = re.sub(r"[\x00-\x1f\x7f]", "", ssid).strip()[:32]
+            return (src, ssid) if ssid else None
+        i += 2 + ln
+    return None
+
+
+def listen():
+    if not os.path.exists(IW):
+        say({"error": "the 'iw' tool is missing"})
+        return 1
+    phy = wifi_phy()
+    if not phy:
+        say({"error": "no wi-fi card found"})
+        return 1
+    info = run(IW, "phy", phy, "info").stdout
+    if "* monitor" not in info:
+        say({"error": "this wi-fi card can't do monitor mode"})
+        return 1
+    stop = {"now": False}
+
+    def on_signal(*_):
+        stop["now"] = True
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGPIPE):
+        signal.signal(s, on_signal)
+    try:
+        remove()
+        r = run(IW, "phy", phy, "interface", "add", IFACE, "type", "monitor")
+        if r.returncode != 0:
+            say({"error": "the card refused a monitor interface next to the normal one: " + (r.stderr.strip()[:120] or "no reason")})
+            return 1
+        r = run(IP, "link", "set", IFACE, "up")
+        if r.returncode != 0:
+            say({"error": "the monitor interface didn't come up: " + (r.stderr.strip()[:120] or "no reason")})
+            return 1
+        sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
+        sock.bind((IFACE, 0))
+        say({"ready": True, "max_seconds": MAX_SECONDS})
+        until = time.monotonic() + MAX_SECONDS
+        recent = {}
+        while not stop["now"] and time.monotonic() < until:
+            rd, _, _ = select.select([sock, sys.stdin], [], [], 1.0)
+            if sys.stdin in rd:
+                if not os.read(sys.stdin.fileno(), 1024):
+                    break                                     # the demo closed
+            if sock in rd:
+                try:
+                    frame = sock.recv(4096)
+                except OSError:
+                    continue
+                got = probe_requests(frame)
+                if not got:
+                    continue
+                mac, ssid = got
+                key = (short(mac), ssid)
+                now = time.monotonic()
+                if now - recent.get(key, 0) < 10:
+                    continue
+                recent[key] = now
+                if len(recent) > 2000:
+                    recent.clear()
+                say({"id": short(mac), "random": bool(mac[0] & 0x02), "ssid": ssid})
+        sock.close()
+    finally:
+        ok = remove()
+        say({"stopped": True, "removed": ok})
+    return 0
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("listen", "cleanup"):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("needs root (sudo -n)", file=sys.stderr)
+        return 1
+    if sys.argv[1] == "cleanup":
+        return 0 if remove() else 1
+    return listen()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
