@@ -80,6 +80,18 @@ Singleton {
     readonly property bool fileSearch: get("launcher.fileSearch", true) !== false
     readonly property bool noRecents: get("privacy.noRecents", false) === true
 
+    // MOCHI-OS-4: the four demos are off until switched on; walk-away lock needs a chosen phone
+    readonly property bool demoQr: get("demos.qr", false) === true
+    readonly property bool demoPhoto: get("demos.photo", false) === true
+    readonly property bool demoShouts: get("demos.shouts", false) === true
+    readonly property bool demoGlobe: get("demos.globe", false) === true
+    readonly property bool walkAway: get("walkAway.enable", true) !== false
+    readonly property string walkAwayDevice: typeof get("walkAway.device", "") === "string" ? get("walkAway.device", "") : ""
+    readonly property int walkAwayThreshold: Math.max(-100, Math.min(-30, parseInt(get("walkAway.threshold", -75)) || -75))
+    readonly property int walkAwayTimeout: Math.max(5, Math.min(120, parseInt(get("walkAway.timeout", 10)) || 10))
+    readonly property bool walkAwayAutoUnlock: get("walkAway.autoUnlock", false) === true
+    readonly property bool pocket: get("pocket.enable", true) !== false
+
     FileView {
         id: file
         path: `${Quickshell.env("HOME")}/.config/mochi/config.json`

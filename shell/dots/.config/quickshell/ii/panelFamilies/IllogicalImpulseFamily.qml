@@ -45,6 +45,9 @@ import qs.modules.mochi.dojo // Mochi OS-2 #33
 import qs.modules.mochi.menu // MOCHI-WIN menus, pickers, super+number
 import qs.modules.mochi.settings // MOCHI-WIN settings app
 import qs.modules.mochi.taskmgr // MOCHI-WIN task manager
+import qs.modules.mochi.demos // MOCHI-OS-4 demos
+import qs.modules.mochi.walkaway // MOCHI-OS-4 #4
+import qs.modules.mochi.pocket // MOCHI-OS-4 #21
 
 Scope {
     PanelLoader { extraCondition: !Config.options.bar.vertical; component: MochiTaskbar {} } // Mochi: was Bar {}
@@ -84,4 +87,7 @@ Scope {
     PanelLoader { component: MochiMenuLayer {} } // MOCHI-WIN: right-click menus, clear recents, snap layouts, displays, super+number
     PanelLoader { component: MochiSettingsWindow {} } // MOCHI-WIN: mochi settings (Super+I); unloaded while closed
     PanelLoader { extraCondition: MochiConfig.taskManager; component: MochiTaskManagerWindow {} } // MOCHI-WIN: task manager (Ctrl+Shift+Esc); unloaded while closed
+    PanelLoader { component: MochiDemosIpc {} } // MOCHI-OS-4: `qs ipc call mochiDemos open|photo` (file manager action)
+    PanelLoader { extraCondition: MochiConfig.walkAway && MochiConfig.walkAwayDevice !== ""; component: MochiWalkAway {} } // MOCHI-OS-4 #4: walk-away lock
+    PanelLoader { extraCondition: MochiConfig.pocket; component: MochiPocketHook {} } // MOCHI-OS-4 #21: pocket mochi (listens only once a phone is paired)
 }

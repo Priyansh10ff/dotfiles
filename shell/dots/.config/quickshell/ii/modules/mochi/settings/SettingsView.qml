@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell
 import qs.modules.mochi
 import qs.modules.mochi.settings
+import qs.modules.mochi.demos
 
 // MOCHI-WIN: contents of the SettingsView window (kept apart so it can be screenshotted offscreen)
 Item {
@@ -115,6 +116,18 @@ Item {
                     }
                     Loader {
                         Layout.fillWidth: true; Layout.fillHeight: true
+                        active: !view.query && MochiSettingsState.page === "phone"
+                        visible: active
+                        sourceComponent: PhonePage {}
+                    }
+                    Loader {
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        active: !view.query && MochiSettingsState.page === "demos"
+                        visible: active
+                        sourceComponent: DemosPage {}
+                    }
+                    Loader {
+                        Layout.fillWidth: true; Layout.fillHeight: true
                         active: !view.query && MochiSettingsState.page === "about"
                         visible: active
                         sourceComponent: ColumnLayout {
@@ -128,7 +141,7 @@ Item {
                     }
                     ListView {
                         Layout.fillWidth: true; Layout.fillHeight: true
-                        visible: view.query !== "" || !["apps", "app styling", "about"].includes(MochiSettingsState.page)
+                        visible: view.query !== "" || !["apps", "app styling", "phone", "demos", "about"].includes(MochiSettingsState.page)
                         clip: true
                         spacing: 10
                         boundsBehavior: Flickable.StopAtBounds

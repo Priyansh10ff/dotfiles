@@ -486,6 +486,89 @@
   "group": "app styling"
  },
  {
+  "key": "demos.qr",
+  "label": "the qr that reads you",
+  "description": "shows a qr code; whoever scans it sees what one tap tells any website. nothing is stored.",
+  "type": "switch",
+  "default": false,
+  "group": "demos"
+ },
+ {
+  "key": "demos.photo",
+  "label": "the photo tells on you",
+  "description": "drop a photo to see where and when it was taken and on which phone. \"clean copy\" saves a stripped copy next to it.",
+  "type": "switch",
+  "default": false,
+  "group": "demos"
+ },
+ {
+  "key": "demos.shouts",
+  "label": "what your phone shouts",
+  "description": "lists the wi-fi names nearby phones ask for. only on a network you marked as yours, only while open.",
+  "type": "switch",
+  "default": false,
+  "group": "demos"
+ },
+ {
+  "key": "demos.globe",
+  "label": "your traffic on a globe",
+  "description": "pick an app and see every server it talks to on a globe. x-ray's data, nothing logged.",
+  "type": "switch",
+  "default": false,
+  "group": "demos"
+ },
+ {
+  "key": "walkAway.enable",
+  "label": "walk-away lock",
+  "description": "locks when your paired phone walks away, wakes the lock screen when it's back. the password always works.",
+  "type": "switch",
+  "default": true,
+  "group": "phone"
+ },
+ {
+  "key": "walkAway.threshold",
+  "label": "signal threshold",
+  "description": "weaker than this counts as away. watch the live signal above to pick one for your room.",
+  "type": "slider",
+  "default": -75,
+  "group": "phone",
+  "min": -100,
+  "max": -40,
+  "step": 1,
+  "unit": " dBm",
+  "needs": "walkAway.enable"
+ },
+ {
+  "key": "walkAway.timeout",
+  "label": "away for",
+  "description": "how long the signal must stay weak before it locks.",
+  "type": "slider",
+  "default": 10,
+  "group": "phone",
+  "min": 5,
+  "max": 60,
+  "step": 5,
+  "unit": "s",
+  "needs": "walkAway.enable"
+ },
+ {
+  "key": "walkAway.autoUnlock",
+  "label": "unlock when i'm back",
+  "description": "careful: someone who copies your phone's bluetooth signal could then unlock it. off means the screen only wakes and still asks for the password.",
+  "type": "switch",
+  "default": false,
+  "group": "phone",
+  "needs": "walkAway.enable"
+ },
+ {
+  "key": "pocket.enable",
+  "label": "pocket mochi",
+  "description": "a little web app on your phone (same wi-fi). send links, notes and photos to mochi; they land in the clipboard and ~/Downloads/Mochi when you open the laptop.",
+  "type": "switch",
+  "default": true,
+  "group": "phone"
+ },
+ {
   "key": "about",
   "label": "about mochi",
   "description": "mochi on end-4's illogical impulse, for hyprland.",

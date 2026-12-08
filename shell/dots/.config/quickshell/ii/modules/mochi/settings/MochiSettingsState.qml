@@ -17,7 +17,7 @@ Singleton {
     property var pending: ({})
     property string appsFilter: ""     // the launcher's "uninstall" opens the apps page filtered to that app
     readonly property var groups: ["look", "mascot", "taskbar and dashboard", "screensaver", "windows-style keys",
-        "security", "friends and link", "privacy and recents", "apps", "app styling", "about"]
+        "security", "friends and link", "phone", "demos", "privacy and recents", "apps", "app styling", "about"]
 
     function show(p, filter) { if (p) page = p; appsFilter = filter ?? ""; open = true; }
     function toggle() { open = !open; }
