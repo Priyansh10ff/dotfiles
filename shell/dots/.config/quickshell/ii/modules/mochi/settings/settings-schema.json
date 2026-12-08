@@ -1,0 +1,487 @@
+[
+ {
+  "key": "flavours",
+  "label": "flavours",
+  "description": "the accent colour follows the time of day and the wallpaper.",
+  "type": "switch",
+  "default": true,
+  "group": "look"
+ },
+ {
+  "key": "squishyWindows",
+  "label": "squishy windows",
+  "description": "windows squish a little when they open, close and get dragged.",
+  "type": "switch",
+  "default": true,
+  "group": "look"
+ },
+ {
+  "key": "liveWallpaper",
+  "label": "live wallpaper",
+  "description": "the wallpaper breathes slowly. pauses in fullscreen and on power saver.",
+  "type": "switch",
+  "default": true,
+  "group": "look"
+ },
+ {
+  "key": "island",
+  "label": "island",
+  "description": "the little island at the top that shows music, timers and calls.",
+  "type": "switch",
+  "default": true,
+  "group": "look"
+ },
+ {
+  "key": "livingMochi",
+  "label": "living mochi",
+  "description": "the desktop mochi moves, blinks and reacts. off = a still mochi.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot"
+ },
+ {
+  "key": "mochiWatchCursor",
+  "label": "watches the cursor",
+  "description": "its eyes follow the pointer.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot",
+  "needs": "livingMochi"
+ },
+ {
+  "key": "mochiDance",
+  "label": "dances to music",
+  "description": "bops when something is playing.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot",
+  "needs": "livingMochi"
+ },
+ {
+  "key": "mochiDizzy",
+  "label": "gets dizzy",
+  "description": "shake a window fast and it gets dizzy.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot",
+  "needs": "livingMochi"
+ },
+ {
+  "key": "mochiNaps",
+  "label": "naps",
+  "description": "falls asleep when you are away for a while.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot",
+  "needs": "livingMochi"
+ },
+ {
+  "key": "mochiHideInFullscreen",
+  "label": "hides in fullscreen",
+  "description": "goes away while a game or video is fullscreen.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot",
+  "needs": "livingMochi"
+ },
+ {
+  "key": "bongo",
+  "label": "bongo mochi",
+  "description": "drums along while you type.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot"
+ },
+ {
+  "key": "wakeUp",
+  "label": "wake-up hello",
+  "description": "says good morning after the laptop wakes up.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot"
+ },
+ {
+  "key": "life.enable",
+  "label": "mochi's life",
+  "description": "mochi grows up a little over the year and remembers its birthday.",
+  "type": "switch",
+  "default": true,
+  "group": "mascot"
+ },
+ {
+  "key": "cameraScreenshot",
+  "label": "camera screenshots",
+  "description": "a shutter, a flash and a little stack of the last shots in the corner.",
+  "type": "switch",
+  "default": true,
+  "group": "taskbar and dashboard",
+  "shortcut": "super+shift+s"
+ },
+ {
+  "key": "windowsKeys.menus",
+  "label": "right-click menus",
+  "description": "menus on taskbar tiles, the empty desktop and the arch logo.",
+  "type": "switch",
+  "default": true,
+  "group": "taskbar and dashboard",
+  "shortcut": "super+shift+x"
+ },
+ {
+  "key": "keys.dashboard",
+  "label": "dashboard key",
+  "description": "opens the top dashboard.",
+  "type": "key",
+  "default": "SUPER + H",
+  "group": "taskbar and dashboard"
+ },
+ {
+  "key": "saver.enable",
+  "label": "screensaver",
+  "description": "mochis wander around the screen when you are away.",
+  "type": "switch",
+  "default": true,
+  "group": "screensaver",
+  "shortcut": "super+ctrl+m"
+ },
+ {
+  "key": "saver.startAfterSec",
+  "label": "start after",
+  "description": "seconds of idle before it starts.",
+  "type": "slider",
+  "default": 180,
+  "group": "screensaver",
+  "min": 60,
+  "max": 1800,
+  "step": 30,
+  "unit": "s",
+  "needs": "saver.enable"
+ },
+ {
+  "key": "saver.tint",
+  "label": "dim the screen",
+  "description": "how much the desktop behind fades.",
+  "type": "choice",
+  "default": "medium",
+  "group": "screensaver",
+  "options": [
+   "light",
+   "medium",
+   "strong",
+   "hide"
+  ],
+  "needs": "saver.enable"
+ },
+ {
+  "key": "saver.clock",
+  "label": "clock",
+  "description": "show the time.",
+  "type": "switch",
+  "default": true,
+  "group": "screensaver",
+  "needs": "saver.enable"
+ },
+ {
+  "key": "saver.clockStyle",
+  "label": "clock style",
+  "description": "a clock mochi on the ground, or the old corner pill.",
+  "type": "choice",
+  "default": "cute",
+  "group": "screensaver",
+  "options": [
+   "cute",
+   "pill"
+  ],
+  "needs": "saver.clock"
+ },
+ {
+  "key": "saver.weatherExtras",
+  "label": "weather extras",
+  "description": "rain, snow and sun follow the real weather.",
+  "type": "switch",
+  "default": true,
+  "group": "screensaver",
+  "needs": "saver.enable"
+ },
+ {
+  "key": "keys.saverPreview",
+  "label": "preview key",
+  "description": "shows the screensaver now.",
+  "type": "key",
+  "default": "SUPER + CTRL + M",
+  "group": "screensaver"
+ },
+ {
+  "key": "windowsKeys.snap",
+  "label": "snap windows",
+  "description": "super+arrows snap to halves and quarters, up maximizes, down restores then minimizes. focus moves to super+alt+arrows.",
+  "type": "switch",
+  "default": true,
+  "group": "windows-style keys",
+  "shortcut": "super+arrows"
+ },
+ {
+  "key": "windowsKeys.allApps",
+  "label": "all apps and run",
+  "description": "the a-z apps list and run box.",
+  "type": "switch",
+  "default": true,
+  "group": "windows-style keys",
+  "shortcut": "super+r"
+ },
+ {
+  "key": "windowsKeys.taskManager",
+  "label": "task manager",
+  "description": "apps, performance and startup.",
+  "type": "switch",
+  "default": true,
+  "group": "windows-style keys",
+  "shortcut": "ctrl+shift+esc"
+ },
+ {
+  "key": "launcher.fileSearch",
+  "label": "file search",
+  "description": "the launcher also finds your files (a private index of your home, refreshed every 30 minutes).",
+  "type": "switch",
+  "default": true,
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.allApps",
+  "label": "all apps",
+  "description": "all apps and run.",
+  "type": "key",
+  "default": "SUPER + R",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.settings",
+  "label": "settings",
+  "description": "this window.",
+  "type": "key",
+  "default": "SUPER + I",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.taskManager",
+  "label": "task manager",
+  "description": "the task manager.",
+  "type": "key",
+  "default": "CTRL + SHIFT + Escape",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.layoutPicker",
+  "label": "snap layouts",
+  "description": "pick a layout for the windows here.",
+  "type": "key",
+  "default": "SUPER + Z",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.adminMenu",
+  "label": "quick admin menu",
+  "description": "terminal, task manager, power.",
+  "type": "key",
+  "default": "SUPER + SHIFT + X",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.files",
+  "label": "files",
+  "description": "dolphin at home.",
+  "type": "key",
+  "default": "SUPER + E",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "keys.displays",
+  "label": "displays",
+  "description": "pc screen only, duplicate, extend, second screen.",
+  "type": "key",
+  "default": "SUPER + P",
+  "group": "windows-style keys"
+ },
+ {
+  "key": "lockGuard",
+  "label": "lock guard",
+  "description": "the lock screen notices wrong passwords and shows who tried.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "sudoCrown",
+  "label": "sudo crown",
+  "description": "windows running something as root get a gold crown and border.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "xray",
+  "label": "x-ray",
+  "description": "hold the key to see what each window runs and where it connects.",
+  "type": "switch",
+  "default": true,
+  "group": "security",
+  "shortcut": "super+alt+x"
+ },
+ {
+  "key": "trap",
+  "label": "trap",
+  "description": "fake files that tell you if something opens them.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "sixthSense",
+  "label": "sixth sense",
+  "description": "learns your usual and tells you when something odd happens.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "bubble",
+  "label": "bubble",
+  "description": "run an app in a sandbox bubble.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "glassPipe",
+  "label": "glass pipe",
+  "description": "see what a pasted command would do before it runs.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "radar",
+  "label": "radar",
+  "description": "who else is on this network.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "hoodie",
+  "label": "hoodie mode",
+  "description": "a lab workspace for security practice.",
+  "type": "switch",
+  "default": true,
+  "group": "security",
+  "shortcut": "super+shift+h"
+ },
+ {
+  "key": "tastingRoom",
+  "label": "tasting room",
+  "description": "open an unknown file in a sandbox first.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "dojo",
+  "label": "dojo",
+  "description": "small security practice games.",
+  "type": "switch",
+  "default": true,
+  "group": "security"
+ },
+ {
+  "key": "link",
+  "label": "link",
+  "description": "connect with friends' laptops on the same network.",
+  "type": "switch",
+  "default": true,
+  "group": "friends and link"
+ },
+ {
+  "key": "visits",
+  "label": "visits",
+  "description": "your mochi can visit a friend's screen.",
+  "type": "switch",
+  "default": true,
+  "group": "friends and link",
+  "needs": "link"
+ },
+ {
+  "key": "portal",
+  "label": "portal",
+  "description": "drop files through to a friend.",
+  "type": "switch",
+  "default": true,
+  "group": "friends and link",
+  "needs": "link"
+ },
+ {
+  "key": "liveWindow",
+  "label": "live window",
+  "description": "throw an app window into a bubble on a friend's screen.",
+  "type": "switch",
+  "default": true,
+  "group": "friends and link",
+  "needs": "link",
+  "shortcut": "super+alt+t"
+ },
+ {
+  "key": "borrowGpu",
+  "label": "borrow a gpu",
+  "description": "run a job on a friend's laptop in a sandbox.",
+  "type": "switch",
+  "default": true,
+  "group": "friends and link",
+  "needs": "link"
+ },
+ {
+  "key": "privacy.noRecents",
+  "label": "don't keep recents",
+  "description": "mochi writes no new recent files, searches, run history, emoji or x-ray/radar history.",
+  "type": "switch",
+  "default": false,
+  "group": "privacy and recents"
+ },
+ {
+  "key": "clearRecents",
+  "label": "clear all recents",
+  "description": "pick what to forget.",
+  "type": "action",
+  "default": "",
+  "group": "privacy and recents"
+ },
+ {
+  "key": "appStyle.shapes",
+  "label": "mochi shapes in apps",
+  "description": "GTK apps get pill buttons, ink-bordered boxes, mint switches and accent selections. off = only the mochi colours.",
+  "type": "switch",
+  "default": true,
+  "group": "app styling"
+ },
+ {
+  "key": "appStyle.fredoka",
+  "label": "use fredoka inside apps",
+  "description": "GTK and Qt apps use Fredoka for their text. code and terminals keep JetBrains Mono. off = your old font comes back.",
+  "type": "switch",
+  "default": true,
+  "group": "app styling"
+ },
+ {
+  "key": "appStyle.auto",
+  "label": "say when a new app is styled",
+  "description": "one little note when you install an app: styled, or framed if it draws its own look.",
+  "type": "switch",
+  "default": true,
+  "group": "app styling"
+ },
+ {
+  "key": "about",
+  "label": "about mochi",
+  "description": "mochi on end-4's illogical impulse, for hyprland.",
+  "type": "about",
+  "default": "",
+  "group": "about"
+ }
+]

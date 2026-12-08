@@ -60,7 +60,25 @@ Singleton {
     readonly property string saverTint: ["light", "medium", "strong", "hide"].includes(saver.tint) ? saver.tint : "medium"
     readonly property var saverCount: saver.count ?? "auto"     // "auto" (8-12 by screen area) or a number
     readonly property bool saverClock: saver.clock !== false
+    readonly property string saverClockStyle: saver.clockStyle === "pill" ? "pill" : "cute"   // "cute" clock mochi on the ground, or the old corner pill
     readonly property bool saverWeatherExtras: saver.weatherExtras !== false
+
+    // MOCHI-WIN: dotted lookup ("windowsKeys.superNumber"), missing = def
+    function get(path, def) {
+        let cur = raw;
+        for (const k of path.split(".")) {
+            if (cur === null || typeof cur !== "object" || !(k in cur)) return def;
+            cur = cur[k];
+        }
+        return cur;
+    }
+    // MOCHI-WIN: Windows-style keys and the apps around them
+    readonly property bool allApps: get("windowsKeys.allApps", true) !== false
+    readonly property bool taskManager: get("windowsKeys.taskManager", true) !== false
+    readonly property bool rightClickMenus: get("windowsKeys.menus", true) !== false
+    readonly property bool layoutPicker: get("windowsKeys.snap", true) !== false
+    readonly property bool fileSearch: get("launcher.fileSearch", true) !== false
+    readonly property bool noRecents: get("privacy.noRecents", false) === true
 
     FileView {
         id: file
