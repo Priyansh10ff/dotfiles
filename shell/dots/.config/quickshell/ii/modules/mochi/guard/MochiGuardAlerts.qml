@@ -11,7 +11,7 @@ import qs.modules.mochi.xray
 // show. Only the cards take clicks. Held opens show a 30 s countdown (no answer = denied).
 Scope {
     LazyLoader {
-        active: MochiGuard.asks.length > 0 || MochiGuard.alerts.length > 0
+        active: MochiGuard.asks.length > 0 || (MochiGuard.alerts.length > 0 && MochiGuard.cardMode !== "quiet")
         component: PanelWindow {
             id: win
             screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
@@ -91,7 +91,7 @@ Scope {
 
                 // catches and flags (F12)
                 Repeater {
-                    model: MochiGuard.alerts
+                    model: MochiGuard.cardMode === "quiet" ? [] : MochiGuard.alerts
                     delegate: Rectangle {
                         id: al
                         required property var modelData

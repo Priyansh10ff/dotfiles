@@ -14,6 +14,9 @@ Singleton {
     property var asks: []            // held opens waiting for an answer
     property var apps: []            // what sixth sense learned (on request)
     property var log: []             // last 30 alerts (for the dashboard)
+    // MOCHI-NOTIF: how catch cards show (settings > notifications): "cards" stay until ok,
+    // "fade" go after 15 s (frozen ones stay), "quiet" only logs (held opens always ask)
+    readonly property string cardMode: ["cards", "fade", "quiet"].includes(MochiConfig.get("notifs.guardCards", "cards")) ? MochiConfig.get("notifs.guardCards", "cards") : "cards"
     readonly property bool connected: sock.connected
     readonly property bool spooked: asks.length > 0 || alerts.some(a => Date.now() - a.seen < 8000)
     signal caught(var alert)
@@ -76,7 +79,11 @@ Singleton {
         onTriggered: { sock.connected = false; sock.connected = true; }
     }
     Timer { interval: 1000; repeat: true; running: root.alerts.length > 0 || root.asks.length > 0
-        onTriggered: { root.alertsChanged(); root.asksChanged(); } }   // ages, countdowns
+        onTriggered: {
+            if (root.cardMode !== "cards")
+                root.alerts = root.alerts.filter(a => a.frozen || Date.now() - a.seen < (root.cardMode === "quiet" ? 8000 : 15000));
+            root.alertsChanged(); root.asksChanged();
+        } }   // ages, countdowns
 
     IpcHandler {
         target: "mochiGuard"

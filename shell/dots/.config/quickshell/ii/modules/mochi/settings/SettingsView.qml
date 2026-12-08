@@ -122,6 +122,12 @@ Item {
                     }
                     Loader {
                         Layout.fillWidth: true; Layout.fillHeight: true
+                        active: !view.query && MochiSettingsState.page === "notifications"
+                        visible: active
+                        sourceComponent: NotificationsPage {}
+                    }
+                    Loader {
+                        Layout.fillWidth: true; Layout.fillHeight: true
                         active: !view.query && MochiSettingsState.page === "demos"
                         visible: active
                         sourceComponent: DemosPage {}
@@ -141,7 +147,7 @@ Item {
                     }
                     ListView {
                         Layout.fillWidth: true; Layout.fillHeight: true
-                        visible: view.query !== "" || !["apps", "app styling", "phone", "demos", "about"].includes(MochiSettingsState.page)
+                        visible: view.query !== "" || !["apps", "app styling", "phone", "demos", "notifications", "about"].includes(MochiSettingsState.page)
                         clip: true
                         spacing: 10
                         boundsBehavior: Flickable.StopAtBounds

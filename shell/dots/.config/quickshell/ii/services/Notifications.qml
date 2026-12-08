@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Notifications
+import qs.modules.mochi
 
 /**
  * Provides extra features not in Quickshell.Services.Notifications:
@@ -79,6 +80,30 @@ Singleton {
     property list<Notif> list: []
     property var popupList: list.filter((notif) => notif.popup);
     property bool popupInhibited: (GlobalStates?.sidebarRightOpen ?? false) || silent
+
+    // MOCHI-NOTIF: per-app rules and quiet hours from ~/.config/mochi/config.json "notifs"
+    // apps: { "<lowercase app name>": "on" | "quiet" (history only, no popup) | "off" (dropped) }
+    readonly property var mochiNotifs: MochiConfig.get("notifs", ({})) ?? ({})
+    function appKeys(appName, desktopEntry) {
+        const k = [appName, desktopEntry];
+        const byId = desktopEntry ? DesktopEntries.byId(desktopEntry) : null;
+        if (byId) k.push(byId.name, byId.id);
+        const guess = appName ? DesktopEntries.heuristicLookup(appName) : null;
+        if (guess) k.push(guess.name, guess.id);
+        return k.filter(x => x).map(x => String(x).trim().toLowerCase());
+    }
+    function appMode(appName, desktopEntry) {
+        const rules = mochiNotifs.apps ?? {};
+        for (const k of appKeys(appName, desktopEntry))
+            if (rules[k]) return rules[k];
+        return "on";
+    }
+    function inQuietHours() {
+        const q = mochiNotifs.quietHours ?? {};
+        if (!q.enable) return false;
+        const h = new Date().getHours(), from = Number(q.from ?? 22), to = Number(q.to ?? 8);
+        return from === to ? false : from < to ? (h >= from && h < to) : (h >= from || h < to);
+    }
     property var latestTimeForApp: ({})
     Component {
         id: notifComponent
@@ -160,6 +185,8 @@ Singleton {
         persistenceSupported: true
 
         onNotification: (notification) => {
+            const mochiMode = root.appMode(notification.appName, notification.desktopEntry);
+            if (mochiMode === "off") { notification.dismiss(); return; }   // MOCHI-NOTIF: blocked app
             notification.tracked = true
             const newNotifObject = notifComponent.createObject(root, {
                 "notificationId": notification.id + root.idOffset,
@@ -169,7 +196,8 @@ Singleton {
 			root.list = [...root.list, newNotifObject];
 
             // Popup
-            if (!root.popupInhibited) {
+            const critical = notification.urgency === NotificationUrgency.Critical;
+            if (!root.popupInhibited && mochiMode !== "quiet" && (!root.inQuietHours() || critical)) {
                 newNotifObject.popup = true;
                 if (notification.expireTimeout != 0) {
                     newNotifObject.timer = notifTimerComponent.createObject(root, {
