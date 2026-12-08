@@ -10,6 +10,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.mochi
 import qs.modules.mochi.link
+import qs.modules.mochi.demos
 
 // N01 top-centre dashboard. An accent handle sits at the top centre; hovering it drops the
 // (A03: the handle is the dynamic island, MochiIsland, which grows for live events)
@@ -24,7 +25,7 @@ Scope {
     // Pinned (IPC, for screenshots/tests): stays open, never grabs the keyboard
     property bool pinned: false
     property int tab: 0                         // remembered while the shell runs
-    readonly property var tabs: MochiConfig.link ? ["home", "media", "performance", "weather", "friends"] : ["home", "media", "performance", "weather"]
+    readonly property var tabs: ["home", "media", "performance", "weather"].concat(MochiConfig.link ? ["friends"] : []).concat(["demos"])   // MOCHI-OS-4: demos
 
     readonly property int boxWidth: 900
     readonly property int boxHeight: 470
@@ -203,7 +204,7 @@ Scope {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     active: win.shown || box.visible
-                                    sourceComponent: [homeTab, mediaTab, perfTab, weatherTab, friendsTab][dash.tab]
+                                    sourceComponent: ({ home: homeTab, media: mediaTab, performance: perfTab, weather: weatherTab, friends: friendsTab, demos: demosTab })[dash.tabs[dash.tab]] ?? homeTab
                                 }
                             }
                         }
@@ -215,6 +216,7 @@ Scope {
                 Component { id: perfTab; DashPerformance { live: win.shown } }
                 Component { id: weatherTab; DashWeather {} }
                 Component { id: friendsTab; FriendsTab {} }
+                Component { id: demosTab; DemosPage {} }
             }
         }
     }
