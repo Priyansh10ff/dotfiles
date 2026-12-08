@@ -1,0 +1,139 @@
+/* Mochi shapes (MOCHI-STYLE layer 1). Copied next to gtk.css by render.py as mochi-shapes.css.
+   Colours come from the Mochi palette; the accent follows gtk.css (@accent_bg_color).
+   Only shapes: pill buttons, ink-bordered entries, K11 switches and sliders, accent selections,
+   ink tooltips, paper menus, thin scrollbars. Flat/header/image buttons keep their own look. */
+@define-color mochi_ink #4a3530;
+@define-color mochi_ink_soft #8a6f66;
+@define-color mochi_paper #fffaf5;
+@define-color mochi_dough #f7e9de;
+@define-color mochi_line #e5d2c4;
+@define-color mochi_mint #cfe8d4;
+@define-color mochi_butter #ffe8a3;
+
+/* ---- buttons: real text buttons become ink pills ---- */
+button.text-button:not(.flat):not(.link):not(.titlebutton),
+button.suggested-action, button.destructive-action, button.pill, button.opaque,
+dialog button.text-button, .dialog-action-area button {
+  border-radius: 999px;
+  border: 3px solid @mochi_ink;
+  background-image: none;
+  background-color: @mochi_paper;
+  color: @mochi_ink;
+  box-shadow: 0 3px 0 @mochi_ink;
+  padding: 4px 16px;
+  min-height: 24px;
+}
+button.text-button:not(.flat):not(.link):not(.titlebutton):hover,
+button.pill:hover, button.opaque:hover { background-color: @mochi_dough; }
+button.text-button:not(.flat):not(.link):not(.titlebutton):active,
+button.pill:active, button.suggested-action:active, button.destructive-action:active {
+  box-shadow: none;
+}
+/* same selector chain as the paper pill (+1 class) so these win */
+button.suggested-action:not(.flat):not(.link):not(.titlebutton), button.suggested-action:not(.flat):not(.link):not(.titlebutton):hover,
+button.text-button:checked:not(.flat):not(.link):not(.titlebutton), button.text-button:checked:not(.flat):not(.link):not(.titlebutton):hover,
+button.toggle:checked:not(.flat):not(.link):not(.titlebutton), button.toggle:checked:not(.flat):not(.link):not(.titlebutton):hover {
+  background-color: @accent_bg_color;
+  color: @mochi_ink;
+}
+button.destructive-action:not(.flat):not(.link):not(.titlebutton), button.destructive-action:not(.flat):not(.link):not(.titlebutton):hover { background-color: #ffd9d2; color: @mochi_ink; }
+button:disabled { box-shadow: none; opacity: 0.55; }
+/* flat and icon buttons: only a rounded hover */
+button.flat, button.image-button, headerbar button, .titlebar button { border-radius: 12px; }
+
+/* ---- entries ---- */
+entry, spinbutton:not(.vertical) {
+  border-radius: 14px;
+  border: 2.5px solid @mochi_ink;
+  background-color: #ffffff;
+  color: @mochi_ink;
+  box-shadow: none;
+}
+entry:focus-within, entry:focus, spinbutton:focus-within { border-color: @accent_bg_color; outline: none; }
+spinbutton:not(.vertical) entry { border: none; background: transparent; }
+headerbar entry, .titlebar entry { border-width: 2px; }
+
+/* ---- K11 switch: paper track + outlined knob, on = mint track + ink knob ---- */
+switch {
+  border-radius: 999px;
+  border: 3px solid @mochi_ink;
+  background-image: none;
+  background-color: @mochi_paper;
+  box-shadow: none;
+  min-height: 22px;
+}
+switch:checked { background-color: @mochi_mint; color: @mochi_ink; }
+switch slider {
+  border-radius: 999px;
+  background-image: none;
+  background-color: @mochi_paper;
+  border: 2.5px solid @mochi_ink;
+  box-shadow: none;
+}
+switch:checked slider { background-color: @mochi_ink; border-color: @mochi_ink; }
+
+/* ---- sliders ---- */
+scale trough {
+  border-radius: 999px;
+  background-color: @mochi_dough;
+  border: 2px solid @mochi_ink;
+  min-height: 8px;
+  min-width: 8px;
+}
+scale highlight, scale fill { border-radius: 999px; background-image: none; background-color: @accent_bg_color; }
+scale slider {
+  border-radius: 999px;
+  background-image: none;
+  background-color: @mochi_paper;
+  border: 2.5px solid @mochi_ink;
+  box-shadow: none;
+  min-width: 18px;
+  min-height: 18px;
+}
+progressbar progress { border-radius: 999px; background-color: @accent_bg_color; }
+progressbar trough { border-radius: 999px; background-color: @mochi_dough; }
+
+/* ---- check and radio ---- */
+check, radio { border: 2.5px solid @mochi_ink; background-image: none; background-color: #ffffff; box-shadow: none; }
+check { border-radius: 7px; }
+check:checked, radio:checked { background-color: @accent_bg_color; color: @mochi_ink; }
+
+/* ---- selection: accent rounded rectangles ---- */
+row:selected, list > row:selected, listview > row:selected, gridview > child:selected,
+flowbox > flowboxchild:selected, .navigation-sidebar > row:selected, placessidebar row:selected {
+  background-color: alpha(@accent_bg_color, 0.85);
+  color: @mochi_ink;
+  border-radius: 12px;
+}
+treeview.view:selected, iconview:selected, .view:selected, text selection, entry selection, label selection {
+  background-color: alpha(@accent_bg_color, 0.85);
+  color: @mochi_ink;
+}
+
+/* ---- tooltips: ink with paper text ---- */
+tooltip, tooltip.background {
+  background-color: @mochi_ink;
+  color: @mochi_paper;
+  border-radius: 12px;
+  border: none;
+  box-shadow: none;
+}
+tooltip label, tooltip * { color: @mochi_paper; }
+
+/* ---- scrollbars: thin and round ---- */
+scrollbar slider { border-radius: 999px; min-width: 6px; min-height: 6px; background-color: alpha(@mochi_ink, 0.40); border: none; }
+scrollbar slider:hover { background-color: alpha(@mochi_ink, 0.60); }
+scrollbar slider:active { background-color: @accent_bg_color; }
+
+/* ---- dropdowns and combo boxes: the same ink pill as buttons ---- */
+dropdown > button, combobox button.combo, combobox > box > button.combo, menubutton.dropdown > button {
+  border-radius: 999px;
+  border: 3px solid @mochi_ink;
+  background-image: none;
+  background-color: @mochi_paper;
+  color: @mochi_ink;
+  box-shadow: 0 3px 0 @mochi_ink;
+  padding: 2px 14px;
+}
+dropdown > button:hover, combobox button.combo:hover, menubutton.dropdown > button:hover { background-color: @mochi_dough; }
+dropdown > button:active, dropdown > button:checked, combobox button.combo:checked { box-shadow: none; }

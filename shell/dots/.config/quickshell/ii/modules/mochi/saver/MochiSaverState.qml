@@ -16,7 +16,7 @@ import qs.modules.mochi
 // come before hypridle's first timeout (lock at 300s here), so when that timeout is at or
 // under saver.startAfterSec the saver starts at 60% of it.
 // Stop: any input on the layer, Esc, `qs ipc -c ii call mochiSaver stop`, lock, screen off,
-// fullscreen / recording / screen share / power-saver appearing, 1 minute on battery,
+// fullscreen / recording / screen share appearing (any power mode, battery or not),
 // or an error (unloads at once).
 Singleton {
     id: root
@@ -94,7 +94,6 @@ Singleton {
     }
     readonly property string blocker: MochiConfig.locked ? "locked"
         : MochiConfig.fullscreen ? "fullscreen window"
-        : MochiConfig.powerSaver ? "power-saver"
         : screencast ? "screen share"
         : MochiIslandState.recording ? "screen recording"
         : ""
@@ -140,8 +139,11 @@ Singleton {
 
     // ---- on battery: one minute, then let the normal idle flow continue ----
     readonly property bool onBattery: Battery.available && !Battery.isPluggedIn
+    // (switched off at Priyansh's request: the saver runs in every power mode, on battery too,
+    //  until the lock screen; kept as a flag in case it's wanted back)
+    readonly property bool batteryLimit: false
     Timer {
-        running: root.running && !root.leaving && root.onBattery
+        running: root.batteryLimit && root.running && !root.leaving && root.onBattery
         interval: 60000
         onTriggered: { root.spent = root.reason === "idle"; root.stop("battery: 1 minute"); }
     }
@@ -175,6 +177,7 @@ Singleton {
     }
     Process { running: true; command: ["mkdir", "-p", `${Quickshell.env("HOME")}/.local/state/mochi`] }
 
+    signal ringRequested()
     function toggle(): string { return running && !leaving ? stop("toggle") : start("preview"); }
 
     IpcHandler {
@@ -182,6 +185,7 @@ Singleton {
         function start(): string { return root.start("preview"); }
         function stop(): string { return root.stop("ipc"); }
         function toggle(): string { return root.toggle(); }
+        function ring(): string { if (!root.running) return "not running"; root.ringRequested(); return "ring"; }
         function status(): string {
             return JSON.stringify({
                 running: root.running, leaving: root.leaving, reason: root.reason, lastStop: root.lastStop,

@@ -1,0 +1,16 @@
+
+/* ---- GTK 3: popovers and menus on paper with an ink border ---- */
+popover, popover.background {
+  background-color: @mochi_paper;
+  color: @mochi_ink;
+  border: 3px solid @mochi_ink;
+  border-radius: 18px;
+  box-shadow: none;
+}
+menu, .menu, .context-menu {
+  background-color: @mochi_paper;
+  color: @mochi_ink;
+  border: 2.5px solid @mochi_ink;
+}
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover,
+popover modelbutton:hover { background-color: @accent_bg_color; color: @mochi_ink; border-radius: 10px; }

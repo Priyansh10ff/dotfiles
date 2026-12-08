@@ -11,6 +11,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.mochi
+import qs.modules.mochi.menu
 
 // K02 launcher with N03 tabs: apps · clipboard · emoji. Replaces end-4's Overview
 // (search) and keeps its IPC target and global shortcuts: Super opens apps,
@@ -28,35 +29,12 @@ Scope {
         { id: "org.kde.dolphin", label: "files", tile: Mochi.paper },
     ]
 
-    // ~/.local/share/recently-used.xbel, newest first
-    property var recentFiles: []
-    FileView {
-        id: recentFile
-        path: `${Quickshell.env("HOME")}/.local/share/recently-used.xbel`
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: {
-            const re = /<bookmark href="file:\/\/([^"]+)"[^>]*modified="([^"]+)"/g;
-            const found = [];
-            let m;
-            const t = recentFile.text();
-            while ((m = re.exec(t)) !== null)
-                found.push({ path: decodeURIComponent(m[1]), modified: m[2] });
-            found.sort((a, b) => b.modified.localeCompare(a.modified));
-            const home = Quickshell.env("HOME");
-            scope.recentFiles = found.slice(0, 3).map(f => {
-                const name = f.path.split("/").pop();
-                const dir = f.path.slice(0, f.path.length - name.length - 1).replace(home, "~");
-                const ext = name.includes(".") ? name.split(".").pop().slice(0, 3).toLowerCase() : "··";
-                return { name: name, dir: dir, ext: ext, path: f.path };
-            });
-        }
-    }
+    // recent files: MochiRecents reads ~/.local/share/recently-used.xbel (MOCHI-WIN: clearable, hidden with "don't keep recents")
+    readonly property var recentFiles: MochiRecents.recentFiles.slice(0, 3)
 
     function close() { GlobalStates.overviewOpen = false; }
 
-    readonly property var tabs: ["apps", "clipboard", "emoji"]
+    readonly property var tabs: MochiConfig.allApps ? ["apps", "all apps", "clipboard", "emoji"] : ["apps", "clipboard", "emoji"]
     property string tab: "apps"
     property string pendingTab: "" // set by the clipboard/emoji shortcuts just before opening
     function switchTab(step) {
@@ -112,7 +90,10 @@ Scope {
                 execute: () => t.p === "friends" ? Quickshell.execDetached(["sh", "-c", "qs ipc -c ii call mochiDashboard open && qs ipc -c ii call mochiDashboard tab friends"]) : MochiOs.open(t.p)
             }));
         }
-        readonly property var results: (searching ? toolResults.concat(LauncherSearch.results ?? []) : []).slice(0, 7)
+        // MOCHI-WIN #8: files rank below apps (at most 5), from the private index (mochi-files)
+        property var fileResults: []
+        readonly property bool fileQuery: searching && MochiConfig.fileSearch && query.trim().length >= 2 && !/^[=$?>:\/!]/.test(query.trim())
+        readonly property var results: searching ? (toolResults.concat(LauncherSearch.results ?? [])).slice(0, 7).concat(fileQuery ? fileResults : []) : []
         readonly property int count: searching ? results.length : scope.pinnedIds.length + scope.recentFiles.length
 
         onVisibleChanged: {
@@ -127,12 +108,41 @@ Scope {
         onQueryChanged: {
             if (scope.tab === "apps") LauncherSearch.query = query;
             sel = 0;
+            fileResults = [];
+            if (fileQuery) fileDebounce.restart();
+        }
+        Timer { id: fileDebounce; interval: 300; onTriggered: { if (win.fileQuery) { fileProc.running = false; fileProc.q = win.query.trim(); fileProc.command = ["mochi-files", "search", fileProc.q]; fileProc.running = true; } } }
+        Process {
+            id: fileProc
+            property string q: ""
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    if (fileProc.q !== win.query.trim()) return;
+                    const home = Quickshell.env("HOME");
+                    const ql = fileProc.q.toLowerCase();
+                    const rank = p => {
+                        const name = p.split("/").pop().toLowerCase();
+                        const rel = p.slice(home.length + 1);
+                        return (rel.split("/").some(x => x.startsWith(".")) ? 100 : 0) + (name.startsWith(ql) ? 0 : 20) + rel.split("/").length;
+                    };
+                    const lines = text.split("\n").filter(l => l.startsWith(home + "/")).sort((a, b) => rank(a) - rank(b)).slice(0, 5);
+                    win.fileResults = lines.map(path => {
+                        const name = path.split("/").pop();
+                        return { type: "file", path: path, name: name, dir: path.slice(0, path.length - name.length - 1).replace(home, "~"),
+                                 iconType: 2, iconName: scope.fileIcon(name), verb: "open" };
+                    });
+                }
+            }
         }
 
-        function activate(i) {
+        function activate(i, folder) {
             if (searching) {
                 const r = results[i];
-                if (r) { scope.close(); r.execute(); }
+                if (!r) return;
+                MochiRecents.addSearch(query);
+                scope.close();
+                if (r.type === "file") Quickshell.execDetached(folder ? ["dolphin", "--select", r.path] : ["xdg-open", r.path]);
+                else r.execute();
                 return;
             }
             if (i < scope.pinnedIds.length) {
@@ -142,7 +152,7 @@ Scope {
             } else {
                 const f = scope.recentFiles[i - scope.pinnedIds.length];
                 scope.close();
-                if (f) Quickshell.execDetached(["xdg-open", f.path]);
+                if (f) Quickshell.execDetached(folder ? ["dolphin", "--select", f.path] : ["xdg-open", f.path]);
             }
         }
 
@@ -253,6 +263,7 @@ Scope {
                                 visible: input.text.length === 0
                                 text: scope.tab === "clipboard" ? "search clipboard"
                                     : scope.tab === "emoji" ? "search emoji"
+                                    : scope.tab === "all apps" ? "an app, a command, a path or a link"
                                     : "type to search apps, files, math…"
                                 color: Mochi.inkSoft
                                 font: input.font
@@ -265,6 +276,7 @@ Scope {
                                 } else if (event.key === Qt.Key_Tab) { scope.switchTab(1); event.accepted = true; } // Tab, Ctrl+Tab
                                 else if (scope.tab === "clipboard") { event.accepted = clipboardTab.handleKey(event); }
                                 else if (scope.tab === "emoji") { event.accepted = emojiTab.handleKey(event); }
+                                else if (scope.tab === "all apps") { event.accepted = allAppsTab.handleKey(event); }
                                 else if (event.key === Qt.Key_Down) {
                                     win.sel = Math.min(win.count - 1, win.sel + 1); event.accepted = true;
                                 } else if (event.key === Qt.Key_Up) {
@@ -274,7 +286,9 @@ Scope {
                                 } else if (!win.searching && event.key === Qt.Key_Left) {
                                     win.sel = Math.max(0, win.sel - 1); event.accepted = true;
                                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                    win.activate(win.sel); event.accepted = true;
+                                    win.activate(win.sel, (event.modifiers & Qt.ControlModifier) !== 0); event.accepted = true;
+                                } else if (event.key === Qt.Key_R && (event.modifiers & Qt.ControlModifier) && MochiConfig.fileSearch) {
+                                    Quickshell.execDetached(["mochi-files", "index"]); event.accepted = true; // refresh the file index now
                                 }
                             }
                         }
@@ -347,7 +361,31 @@ Scope {
                     visible: scope.tab === "apps" && !win.searching
                     Layout.fillWidth: true
                     spacing: 8
-                    SectionLabel { text: "recent" }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: MochiRecents.searches.length > 0
+                        spacing: 6
+                        SectionLabel { text: "searches"; Layout.rightMargin: 6 }
+                        Repeater {
+                            model: MochiRecents.searches.slice(0, 5)
+                            delegate: Rectangle {
+                                id: sc
+                                required property string modelData
+                                implicitWidth: Math.min(150, st.implicitWidth + 22); implicitHeight: 28; radius: 14
+                                color: scm.containsMouse ? Mochi.dough : "transparent"; border.width: 2; border.color: Mochi.line
+                                Text { id: st; anchors.centerIn: parent; width: Math.min(implicitWidth, 128); elide: Text.ElideRight; text: sc.modelData; color: Mochi.ink; font.family: Mochi.font; font.pixelSize: 13 }
+                                MouseArea { id: scm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { input.text = sc.modelData; input.forceActiveFocus(); } }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        ClearLink { onClicked: MochiRecents.clear(["searches"]) }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        SectionLabel { text: "recent" }
+                        Item { Layout.fillWidth: true }
+                        ClearLink { visible: scope.recentFiles.length > 0; onClicked: MochiRecents.clear(["files"]) }
+                    }
                     Repeater {
                         model: scope.recentFiles
                         delegate: Row_ {
@@ -393,10 +431,11 @@ Scope {
                                 return "··";
                             }
                             title: (modelData.name ?? "").length ? modelData.name : "…"
-                            hint: `${(modelData.type ?? "").toLowerCase()}${modelData.verb ? " · " + modelData.verb.toLowerCase() : ""}`
+                            hint: modelData.type === "file" ? (selected ? modelData.dir + " · ctrl+enter folder" : modelData.dir)
+                                : `${(modelData.type ?? "").toLowerCase()}${modelData.verb ? " · " + modelData.verb.toLowerCase() : ""}`
                             selected: win.sel === index
                             onClicked: win.activate(index)
-                            onRightClicked: if (isApp && MochiConfig.bubble) { scope.close(); MochiOs.open("bubble", { app: modelData.id }); }
+                            onRightClicked: if (isApp && modelData.type !== "file" && MochiConfig.bubble) { scope.close(); MochiOs.open("bubble", { app: modelData.id }); }
                         }
                     }
                 }
@@ -409,6 +448,17 @@ Scope {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     onDone: scope.close()
+                }
+
+                LauncherAllApps {
+                    id: allAppsTab
+                    visible: scope.tab === "all apps"
+                    active: win.visible && scope.tab === "all apps"
+                    query: scope.tab === "all apps" ? win.query : ""
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    onDone: scope.close()
+                    onSetQuery: t => { input.text = t; input.cursorPosition = t.length; }
                 }
 
                 LauncherEmoji {
@@ -433,18 +483,41 @@ Scope {
                         anchors { left: parent.left; bottom: parent.bottom }
                         text: scope.tab === "clipboard" ? "super + v opens this · enter copies · shift + delete removes · ctrl + p pins"
                             : scope.tab === "emoji" ? "super + . opens this · arrows move · enter copies and closes"
+                            : scope.tab === "all apps" ? "super + r opens this · ↑ at the top: run history · > runs in kitty · right-click an app"
                             : "↑↓ move · enter open · tab switches · esc close"
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
                     }
                     Text {
                         visible: scope.tab === "apps"
                         anchors { right: parent.right; bottom: parent.bottom }
-                        text: "super opens this"
+                        text: MochiConfig.fileSearch ? "ctrl + enter: folder · ctrl + r: re-index" : "super opens this"
                         color: Mochi.inkSoft; font.family: Mochi.font; font.pixelSize: 13
                     }
                 }
             }
         }
+    }
+
+    component ClearLink: Text {
+        signal clicked()
+        text: "clear"
+        color: clm.containsMouse ? Mochi.ink : Mochi.inkSoft
+        font.family: Mochi.font; font.pixelSize: 13; font.underline: clm.containsMouse
+        MouseArea { id: clm; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
+    }
+    function fileIcon(name) {
+        const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+        if (!ext) return "folder";
+        if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "heic"].includes(ext)) return "image-x-generic";
+        if (["mp4", "mkv", "webm", "mov", "avi"].includes(ext)) return "video-x-generic";
+        if (["mp3", "flac", "ogg", "wav", "m4a", "opus"].includes(ext)) return "audio-x-generic";
+        if (ext === "pdf") return "application-pdf";
+        if (["zip", "tar", "gz", "xz", "zst", "7z", "rar"].includes(ext)) return "package-x-generic";
+        if (["md", "txt", "log", "rst"].includes(ext)) return "text-x-generic";
+        if (["doc", "docx", "odt"].includes(ext)) return "x-office-document";
+        if (["xls", "xlsx", "ods", "csv"].includes(ext)) return "x-office-spreadsheet";
+        if (["ppt", "pptx", "odp"].includes(ext)) return "x-office-presentation";
+        return "text-x-script";
     }
 
     component SectionLabel: Text {
@@ -526,6 +599,11 @@ Scope {
         function clipboardToggle(): void { scope.openTab("clipboard") }
         function emojiToggle(): void { scope.openTab("emoji") }
         function openTab(name: string): void { scope.openTab(name) } // Mochi: apps | clipboard | emoji
+    }
+    GlobalShortcut { // MOCHI-WIN #1: Super+R
+        name: "mochiAllApps"
+        description: "Mochi: all apps and run"
+        onPressed: if (MochiConfig.allApps) scope.openTab("all apps")
     }
     GlobalShortcut {
         name: "searchToggle"

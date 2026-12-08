@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""mochi-walkaway: walk-away lock (MOCHI-OS-4 #4, board F07). No root.
+
+  mochi-walkaway list               JSON: paired Bluetooth devices [{"addr","name","icon","connected"}]
+  mochi-walkaway live <addr>        while the settings page is open: {"rssi": n|null, "connected": bool} every ~5 s
+  mochi-walkaway watch <addr> <threshold dBm> <timeout s>
+        the shell runs this while the feature is on. stdin lines from the shell: "locked", "walklocked",
+        "unlocked". stdout JSON lines:
+          {"rssi": n|null, "state": "near"|"weak"|"unseen"|"paused"}   after each look
+          {"event": "away"}   the phone was near, then stayed weak/unseen for <timeout> s (2+ looks in a row)
+          {"event": "back"}   after a walk-away lock, the phone is near again (2 strong looks for "sure")
+                              {"event": "back", "sure": bool}
+
+How it looks: a short BlueZ discovery burst (4 s) about every 15 s, reading the paired phone's
+RSSI (BlueZ resolves a paired phone's private address). A connected phone counts as near.
+While the session is locked by anything else it stops looking; after its own lock it looks
+every 20 s, for at most 30 minutes, to wake the screen when the phone is back.
+Only the one paired address is ever looked at. Nothing is stored.
+"""
+import asyncio
+import json
+import os
+import sys
+import time
+
+VENV = os.path.expanduser("~/.local/share/mochi/venv")
+if os.path.realpath(sys.prefix) != os.path.realpath(VENV) and os.path.exists(os.path.join(VENV, "bin/python")):
+    os.execv(os.path.join(VENV, "bin/python"), [os.path.join(VENV, "bin/python")] + sys.argv)
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+import demos  # noqa: E402
+
+HYST = 6   # dB above the threshold to count as "back" (no flapping at the edge)
+
+
+def say(d):
+    print(json.dumps(d), flush=True)
+
+
+async def look(bus, addr):
+    """(rssi or None, connected) for the one paired address"""
+    devs = await demos.bt_scan(bus, 4.0)
+    if devs is None:
+        return None, False, False
+    for d in devs:
+        if d["addr"].upper() == addr.upper():
+            return d["rssi"], d["connected"], True
+    return None, False, True
+
+
+async def cmd_list():
+    bus = await demos.bt_bus()
+    devs = await demos.bt_devices(bus)
+    out = [{"addr": d["addr"], "name": d["name"] or d["addr"], "icon": d["icon"], "connected": d["connected"]}
+           for d in devs if d["paired"]]
+    out.sort(key=lambda d: (d["icon"] != "phone", d["name"].lower()))
+    say(out)
+
+
+async def stdin_lines(q):
+    loop = asyncio.get_running_loop()
+    r = asyncio.StreamReader()
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(r), sys.stdin)
+    while True:
+        line = await r.readline()
+        if not line:
+            await q.put("eof")
+            return
+        await q.put(line.decode().strip())
+
+
+async def cmd_live(addr):
+    bus = await demos.bt_bus()
+    q = asyncio.Queue()
+    reader = asyncio.ensure_future(stdin_lines(q))   # keep a reference: an unreferenced task can be collected
+    while q.empty():
+        rssi, conn, ok = await look(bus, addr)
+        say({"rssi": rssi, "connected": conn, "adapter": ok})
+        try:
+            await asyncio.wait_for(q.get(), 1.0)
+            return
+        except asyncio.TimeoutError:
+            pass
+
+
+async def cmd_watch(addr, threshold, timeout):
+    bus = await demos.bt_bus()
+    q = asyncio.Queue()
+    reader = asyncio.ensure_future(stdin_lines(q))   # keep a reference: an unreferenced task can be collected
+    lock = "unlocked"          # unlocked / locked (by anything else) / walklocked (by us)
+    walk_since = 0.0
+    armed = False              # the phone has been near since the last unlock: only then can we lock
+    weak_since, weak_looks, strong_looks = None, 0, 0
+    while True:
+        # read commands (non-blocking)
+        while not q.empty():
+            c = q.get_nowait()
+            if c == "eof":
+                return
+            if c in ("locked", "walklocked", "unlocked"):
+                if c == "walklocked" or (c == "locked" and lock == "walklocked"):
+                    lock = "walklocked"
+                    walk_since = walk_since or time.time()
+                else:
+                    lock = c
+                    walk_since = 0.0
+                if lock == "unlocked":
+                    armed, weak_since, weak_looks, strong_looks = False, None, 0, 0
+        if lock == "locked" or (lock == "walklocked" and time.time() - walk_since > 1800):
+            say({"rssi": None, "state": "paused"})
+            try:
+                c = await asyncio.wait_for(q.get(), 60)
+                await q.put(c)
+            except asyncio.TimeoutError:
+                pass
+            continue
+        rssi, conn, ok = await look(bus, addr)
+        near = conn or (rssi is not None and rssi >= threshold)
+        strong = conn or (rssi is not None and rssi >= threshold + HYST)
+        state = "near" if near else ("weak" if rssi is not None else "unseen")
+        say({"rssi": rssi, "state": state, "adapter": ok})
+        if not ok:
+            weak_since, weak_looks = None, 0          # bluetooth off: behave like a normal laptop
+        elif lock == "unlocked":
+            if near:
+                armed, weak_since, weak_looks = True, None, 0
+            elif armed:
+                weak_since = weak_since or time.time()
+                weak_looks += 1
+                if weak_looks >= 2 and time.time() - weak_since >= timeout:
+                    say({"event": "away"})
+                    armed, weak_since, weak_looks = False, None, 0
+                    lock = "walklocked"
+                    walk_since = time.time()
+        elif lock == "walklocked":
+            strong_looks = strong_looks + 1 if strong else 0
+            if strong_looks >= 1:
+                say({"event": "back", "sure": strong_looks >= 2})
+        # gentle: a look every ~15 s while unlocked (faster once a drop starts, to confirm it), 20 s while locked
+        wait = 20 if lock == "walklocked" else (6 if weak_since else 11)
+        try:
+            c = await asyncio.wait_for(q.get(), wait)
+            await q.put(c)
+        except asyncio.TimeoutError:
+            pass
+
+
+def main():
+    a = sys.argv[1:]
+    try:
+        if a[:1] == ["list"]:
+            asyncio.run(cmd_list())
+        elif a[:1] == ["live"] and len(a) == 2:
+            asyncio.run(cmd_live(a[1]))
+        elif a[:1] == ["watch"] and len(a) == 4:
+            asyncio.run(cmd_watch(a[1], int(a[2]), max(5, int(a[3]))))
+        else:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:      # no bluetooth, no D-Bus: the shell just sees us exit
+        say({"error": str(e)[:160]})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

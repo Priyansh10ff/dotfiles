@@ -1,0 +1,1 @@
+rm -f "$HOME/.config/vesktop/themes/mochi.theme.css" "$HOME/.var/app/dev.vencord.Vesktop/config/vesktop/themes/mochi.theme.css" "$HOME/.config/Vencord/themes/mochi.theme.css"; echo reverted

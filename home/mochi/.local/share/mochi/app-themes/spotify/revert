@@ -1,0 +1,1 @@
+spicetify config current_theme marketplace >/dev/null 2>&1; spicetify restore >/dev/null 2>&1; rm -rf "$(spicetify path userdata 2>/dev/null)/Themes/Mochi"; echo reverted

@@ -1,0 +1,10 @@
+. "$MOCHI_RECIPE/../_lib/chromium.sh"
+case "$MOCHI_APP" in
+    chromium) mochi_chromium apply "$HOME/.config" chromium-flags.conf ;;   # chromium still honours --load-extension
+    *)  # Google Chrome 137+ ignores --load-extension: the theme folder is written, you load it once by hand
+        [ "$MOCHI_APP" = com.google.Chrome ] && cfg="$HOME/.var/app/com.google.Chrome/config" || cfg="$HOME/.config"
+        mochi_chromium apply "$cfg" chrome-flags.conf >/dev/null
+        sed -i '/^# mochi-theme start$/,/^# mochi-theme end$/d' "$cfg/chrome-flags.conf"
+        [ -s "$cfg/chrome-flags.conf" ] || rm -f "$cfg/chrome-flags.conf"
+        echo "waiting: load once: chrome://extensions > developer mode > load unpacked > $cfg/mochi-theme, then again for $cfg/mochi-newtab" ;;
+esac

@@ -56,6 +56,10 @@ if [ -d "$HOME/.config/Kvantum/Mochi" ]; then
     fi
 fi
 
+# MOCHI-STYLE: the same pass over every app (GTK/Qt settings, fonts, cursor, Flatpak overrides,
+# per-app recipes). A failure here never stops the rest of mochi-apply.
+if command -v mochi-style-apps >/dev/null; then mochi-style-apps --all || echo "mochi-style-apps failed (desktop unaffected)"; fi
+
 if pids="$(pidof kitty)"; then kill -SIGUSR1 $pids; fi
 hyprctl reload >/dev/null 2>&1 || true
 

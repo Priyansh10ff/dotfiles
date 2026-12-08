@@ -56,11 +56,41 @@ Singleton {
     // MOCHI-SAVER: "saver": { enable, startAfterSec, tint, count, clock, weatherExtras }
     readonly property var saver: (raw.saver && typeof raw.saver === "object") ? raw.saver : ({})
     readonly property bool saverEnable: saver.enable !== false
-    readonly property int saverStartAfterSec: Math.max(10, parseInt(saver.startAfterSec) || 300)
+    readonly property int saverStartAfterSec: Math.max(10, parseInt(saver.startAfterSec) || 60)
     readonly property string saverTint: ["light", "medium", "strong", "hide"].includes(saver.tint) ? saver.tint : "medium"
     readonly property var saverCount: saver.count ?? "auto"     // "auto" (8-12 by screen area) or a number
     readonly property bool saverClock: saver.clock !== false
+    readonly property string saverClockStyle: saver.clockStyle === "pill" ? "pill" : "cute"   // "cute" clock mochi on the ground, or the old corner pill
     readonly property bool saverWeatherExtras: saver.weatherExtras !== false
+
+    // MOCHI-WIN: dotted lookup ("windowsKeys.superNumber"), missing = def
+    function get(path, def) {
+        let cur = raw;
+        for (const k of path.split(".")) {
+            if (cur === null || typeof cur !== "object" || !(k in cur)) return def;
+            cur = cur[k];
+        }
+        return cur;
+    }
+    // MOCHI-WIN: Windows-style keys and the apps around them
+    readonly property bool allApps: get("windowsKeys.allApps", true) !== false
+    readonly property bool taskManager: get("windowsKeys.taskManager", true) !== false
+    readonly property bool rightClickMenus: get("windowsKeys.menus", true) !== false
+    readonly property bool layoutPicker: get("windowsKeys.snap", true) !== false
+    readonly property bool fileSearch: get("launcher.fileSearch", true) !== false
+    readonly property bool noRecents: get("privacy.noRecents", false) === true
+
+    // MOCHI-OS-4: the four demos are off until switched on; walk-away lock needs a chosen phone
+    readonly property bool demoQr: get("demos.qr", false) === true
+    readonly property bool demoPhoto: get("demos.photo", false) === true
+    readonly property bool demoShouts: get("demos.shouts", false) === true
+    readonly property bool demoGlobe: get("demos.globe", false) === true
+    readonly property bool walkAway: get("walkAway.enable", true) !== false
+    readonly property string walkAwayDevice: typeof get("walkAway.device", "") === "string" ? get("walkAway.device", "") : ""
+    readonly property int walkAwayThreshold: Math.max(-100, Math.min(-30, parseInt(get("walkAway.threshold", -75)) || -75))
+    readonly property int walkAwayTimeout: Math.max(5, Math.min(120, parseInt(get("walkAway.timeout", 10)) || 10))
+    readonly property bool walkAwayAutoUnlock: get("walkAway.autoUnlock", false) === true
+    readonly property bool pocket: get("pocket.enable", true) !== false
 
     FileView {
         id: file

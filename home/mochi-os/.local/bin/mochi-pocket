@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""mochi-pocket: pocket mochi (MOCHI-OS-4 #21, board F08). The phone companion's server.
+
+The shell runs this while pocket mochi is on, and talks to it over stdin/stdout:
+  stdin:  "pair"                 open pairing for 3 minutes (prints {"pair": {"url", "svg"}})
+          "unpair"               close pairing
+          "state locked|awake"   the session's state, shown on the phone
+          "forget <id>"          remove a paired phone
+  stdout: {"phones": [{"id", "name", "added", "seen"}], "pairing": bool, "listening": bool}
+          {"paired": {"id", "name"}}
+          {"brought": n, "texts": n, "files": ["name", ...]}       after a delivery
+
+Transport: HTTPS on port 47802 (same Wi-Fi; the root script opens it for local networks only),
+with the Mochi link's own key and certificate (~/.local/share/mochi/link), so everything is
+encrypted with the link's identity. The phone's browser shows a one-time "not private" warning
+because that certificate is self-signed; that's expected.
+Pairing: the QR carries a one-time 128-bit secret; whoever opens it within 3 minutes gets a
+phone key (a random token; only its SHA-256 is kept, in ~/.local/share/mochi/link/pocket.json).
+Every other request needs that key. Away from home would need a relay: not built (see dial()).
+
+Safety (same as the portal): nothing from the phone runs or opens. Text and links go to the
+clipboard (wl-copy). Files get a safe name, never overwrite, land in ~/Downloads/Mochi/ with
+mode 644, and are limited to 50 MB per delivery. Deliveries are only accepted while unlocked.
+It listens only while at least one phone is paired or pairing is open.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+import linkcore as L  # noqa: E402
+
+L.ensure_venv()
+
+import asyncio  # noqa: E402
+import base64  # noqa: E402
+import hashlib  # noqa: E402
+import hmac  # noqa: E402
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import json  # noqa: E402
+import secrets  # noqa: E402
+import ssl  # noqa: E402
+import subprocess  # noqa: E402
+import time  # noqa: E402
+
+import demos  # noqa: E402
+
+PORT = 47802
+MAX_BODY = 50 * 1024 * 1024
+DATA = os.path.join(L.HOME, ".local/share/mochi/link")
+PHONES = os.path.join(DATA, "pocket.json")
+DOWNLOADS = os.path.join(L.HOME, "Downloads/Mochi")
+
+
+def _linkd():
+    """safe_name and unique_path from mochi-linkd: the same rules as the portal"""
+    p = os.path.join(L.HOME, ".local/bin/mochi-linkd")
+    loader = importlib.machinery.SourceFileLoader("mochi_linkd", p)
+    spec = importlib.util.spec_from_loader("mochi_linkd", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+LK = _linkd()
+
+
+def say(d):
+    print(json.dumps(d), flush=True)
+
+
+def tok_hash(t):
+    return hashlib.sha256(t.encode()).hexdigest()
+
+
+class Pocket:
+    def __init__(self):
+        self.cert, self.key, _, self.fp = L.load_identity(DATA)
+        self.phones = L.load_json(PHONES, {})
+        self.pairing = None            # {"secret", "until"}
+        self.state = "awake"
+        self.server = None
+        self.seen = {}                 # id -> last contact (memory only)
+
+    # -------------------------------------------------------------- shell side
+    def report(self):
+        say({"phones": [{"id": k, "name": v.get("name", "phone"), "added": v.get("added", 0),
+                         "seen": int(self.seen.get(k, 0))} for k, v in self.phones.items()],
+             "pairing": bool(self.pairing), "listening": bool(self.server)})
+
+    async def sync_server(self):
+        want = bool(self.phones) or bool(self.pairing)
+        if want and not self.server:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(self.cert, self.key)
+            try:
+                self.server = await asyncio.start_server(self.on_conn, "0.0.0.0", PORT, ssl=ctx,
+                                                         ssl_handshake_timeout=10, reuse_address=True,
+                                                         limit=64 * 1024)
+            except OSError as e:
+                say({"error": f"can't listen on {PORT}: {e}"})
+                self.server = None
+        elif not want and self.server:
+            self.server.close()
+            self.server = None
+        self.report()
+
+    async def command(self, line):
+        parts = line.split()
+        if not parts:
+            return
+        if parts[0] == "pair":
+            ip = demos.lan_ip()
+            if not ip:
+                say({"error": "not on a network"})
+                return
+            self.pairing = {"secret": secrets.token_urlsafe(16), "until": time.time() + 180}
+            await self.sync_server()
+            url = f"https://{ip}:{PORT}/#k={self.pairing['secret']}"
+            say({"pair": {"url": f"https://{ip}:{PORT}/", "svg": demos.qr_svg(url)}})
+        elif parts[0] == "unpair":
+            self.pairing = None
+            await self.sync_server()
+        elif parts[0] == "state" and len(parts) == 2 and parts[1] in ("locked", "awake"):
+            self.state = parts[1]
+        elif parts[0] == "forget" and len(parts) == 2:
+            self.phones.pop(parts[1], None)
+            L.save_json(PHONES, self.phones)
+            await self.sync_server()
+
+    # -------------------------------------------------------------- the phone side (tiny HTTP/1.1)
+    async def on_conn(self, reader, writer):
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 15)
+            lines = head.decode("latin-1").split("\r\n")
+            method, path, _ = (lines[0].split(" ") + ["", "", ""])[:3]
+            hdr = {}
+            for ln in lines[1:]:
+                k, _, v = ln.partition(":")
+                hdr[k.strip().lower()] = v.strip()
+            n = int(hdr.get("content-length") or 0)
+            if n > MAX_BODY:
+                return await self.reply(writer, 413, {"error": "too big (50 MB at most)"})
+            body = await asyncio.wait_for(reader.readexactly(n), 120) if n else b""
+            await self.route(writer, method, path.split("?")[0], hdr, body)
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError,
+                ConnectionError, ValueError, OSError):
+            pass
+        finally:
+            L.close(writer)
+
+    async def reply(self, writer, code, obj=None, ctype="application/json", raw=None):
+        body = raw if raw is not None else json.dumps(obj or {}).encode()
+        reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 409: "Conflict",
+                  413: "Too Large"}.get(code, "OK")
+        writer.write((f"HTTP/1.1 {code} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {len(body)}\r\n"
+                      "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
+                      "Content-Security-Policy: default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data: blob:\r\n"
+                      "Connection: close\r\n\r\n").encode() + body)
+        await writer.drain()
+
+    def who(self, hdr):
+        auth = hdr.get("authorization", "")
+        if not auth.startswith("Bearer "):
+            return None
+        h = tok_hash(auth[7:].strip())
+        for k, v in self.phones.items():
+            if hmac.compare_digest(v.get("hash", ""), h):
+                self.seen[k] = time.time()
+                return k
+        return None
+
+    async def route(self, writer, method, path, hdr, body):
+        if method == "GET" and path in ("/", "/index.html"):
+            return await self.reply(writer, 200, raw=PAGE.encode(), ctype="text/html; charset=utf-8")
+        if method == "POST" and path == "/pair":
+            try:
+                m = json.loads(body or b"{}")
+            except ValueError:
+                return await self.reply(writer, 400)
+            p = self.pairing
+            if not p or time.time() > p["until"] or not hmac.compare_digest(str(m.get("k", "")), p["secret"]):
+                return await self.reply(writer, 401, {"error": "that pairing code is old. open pairing on the laptop again."})
+            self.pairing = None                                 # one phone per pairing window
+            token = secrets.token_urlsafe(32)
+            pid = secrets.token_hex(4)
+            name = "".join(ch for ch in str(m.get("name", "phone"))[:30] if ch.isprintable()) or "phone"
+            self.phones[pid] = {"name": name, "hash": tok_hash(token), "added": time.time()}
+            L.save_json(PHONES, self.phones)
+            say({"paired": {"id": pid, "name": name}})
+            await self.sync_server()
+            return await self.reply(writer, 200, {"token": token, "id": pid})
+        pid = self.who(hdr)
+        if not pid:
+            return await self.reply(writer, 401, {"error": "not paired"})
+        if method == "GET" and path == "/status":
+            pct, charging = demos.battery()
+            return await self.reply(writer, 200, {"battery": pct, "charging": charging, "state": self.state,
+                                                  "name": os.uname().nodename})
+        if method == "POST" and path == "/deliver":
+            if self.state != "awake":
+                return await self.reply(writer, 409, {"error": "the laptop is locked; mochi keeps them for later"})
+            try:
+                items = json.loads(body).get("items", [])
+            except (ValueError, AttributeError):
+                return await self.reply(writer, 400)
+            got = await asyncio.get_running_loop().run_in_executor(None, deliver, items if isinstance(items, list) else [])
+            say({"brought": got["texts"] + len(got["files"]), **got, "from": self.phones[pid].get("name", "phone")})
+            return await self.reply(writer, 200, {"ok": True, "took": got["texts"] + len(got["files"])})
+        return await self.reply(writer, 404)
+
+
+def deliver(items):
+    texts, files = 0, []
+    for it in items[:50]:
+        if not isinstance(it, dict):
+            continue
+        kind = it.get("kind")
+        if kind in ("text", "link"):
+            t = str(it.get("text", ""))[:100000]
+            if t.strip():
+                try:
+                    subprocess.run(["wl-copy", "--", t], timeout=5, check=False)   # cliphist keeps each one
+                    texts += 1
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        elif kind == "file":
+            try:
+                data = base64.b64decode(str(it.get("data", "")), validate=True)
+            except ValueError:
+                continue
+            os.makedirs(DOWNLOADS, exist_ok=True)
+            path = LK.unique_path(DOWNLOADS, LK.safe_name(it.get("name", "photo")))
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)   # never overwrite, never executable
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            files.append(os.path.basename(path))
+    return {"texts": texts, "files": files}
+
+
+def dial(phone_id):
+    """the relay seam (batch 3's dial()): reaching the phone away from home would go here. Same Wi-Fi only for now."""
+    raise ConnectionError("away from home needs a relay (not built)")
+
+
+async def main():
+    p = Pocket()
+    await p.sync_server()
+    loop = asyncio.get_running_loop()
+    r = asyncio.StreamReader()
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(r), sys.stdin)
+    while True:
+        line = await r.readline()
+        if not line:
+            break
+        await p.command(line.decode(errors="replace").strip())
+    if p.server:
+        p.server.close()
+
+
+PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#fffaf5">
+<title>pocket mochi</title>
+<style>
+:root{--ink:#4a3530;--soft:#8a6f66;--paper:#fffaf5;--dough:#f7e9de;--accent:#e07a6a;--mint:#cfe8d4;--butter:#ffe8a3}
+*{box-sizing:border-box}body{margin:0;font-family:ui-rounded,system-ui,sans-serif;color:var(--ink);
+background:var(--paper) radial-gradient(circle,rgba(120,80,60,.09) 1.6px,transparent 1.7px) 0 0/12px 12px;padding:18px 16px 40px;max-width:520px;margin:auto}
+h1{font-size:22px;margin:0}p{margin:4px 0;color:var(--soft)}
+.card{background:#fff;border:3px solid var(--ink);border-radius:22px;box-shadow:0 5px 0 var(--ink);padding:14px 16px;margin-top:16px}
+.row{display:flex;align-items:center;gap:12px}.pill{border:2.5px solid var(--ink);border-radius:999px;padding:4px 12px;background:var(--mint);font-size:14px}
+textarea{width:100%;min-height:84px;border:2.5px solid var(--ink);border-radius:16px;padding:10px;font:inherit;background:var(--paper);color:var(--ink)}
+button,label.b{font:inherit;border:3px solid var(--ink);border-radius:999px;background:var(--accent);color:var(--ink);padding:9px 18px;box-shadow:0 3px 0 var(--ink);font-weight:600}
+label.b{background:var(--butter);display:inline-block}input[type=file]{display:none}
+ul{list-style:none;padding:0;margin:8px 0 0}li{padding:8px 0;border-bottom:2px dashed #e5d2c4;display:flex;justify-content:space-between;gap:8px;word-break:break-all}
+li button{padding:2px 10px;background:var(--dough);box-shadow:none;border-width:2px}
+.mochi{width:86px;height:74px;transition:transform .5s}.away .mochi{animation:bob 2.4s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+.bar{height:14px;border:2.5px solid var(--ink);border-radius:999px;overflow:hidden;background:var(--dough);margin-top:6px}.bar i{display:block;height:100%;background:var(--mint)}
+@media (prefers-reduced-motion:reduce){.away .mochi{animation:none}}
+</style></head><body>
+<div class="row" id="top"><svg class="mochi" viewBox="0 0 150 130"><path d="M14 120 C 8 60 40 14 75 14 C 110 14 142 60 136 120 C 112 128 38 128 14 120 Z" fill="#fffaf5" stroke="#4a3530" stroke-width="5"/><circle cx="56" cy="68" r="6" fill="#4a3530"/><circle cx="94" cy="68" r="6" fill="#4a3530"/><path d="M66 86 Q75 94 84 86" fill="none" stroke="#4a3530" stroke-width="4" stroke-linecap="round"/><ellipse cx="40" cy="84" rx="10" ry="6" fill="#e07a6a"/><ellipse cx="110" cy="84" rx="10" ry="6" fill="#e07a6a"/></svg>
+<div><h1 id="title">pocket mochi</h1><p id="sub">looking for your laptop…</p></div></div>
+<div class="card" id="laptop"><div class="row"><b id="lname">laptop</b><span class="pill" id="lstate">…</span></div>
+<div class="bar"><i id="batt" style="width:0%"></i></div><p id="btext"></p></div>
+<div class="card"><b>send to mochi</b><p>copy a link, a note or a photo here. mochi carries it back when you open the laptop.</p>
+<textarea id="t" placeholder="paste a link or jot a note"></textarea>
+<div class="row" style="margin-top:10px;justify-content:space-between"><button id="add">keep it</button>
+<label class="b">a photo<input type="file" id="f" multiple accept="image/*,video/*,application/pdf"></label></div>
+<ul id="q"></ul></div>
+<p id="pairnote" style="margin-top:16px"></p>
+<script>
+const $=id=>document.getElementById(id);
+let tok=localStorage.getItem("mochiPocket")||"", queue=[], db=null;
+function openDb(){return new Promise(r=>{const q=indexedDB.open("mochi",1);q.onupgradeneeded=()=>q.result.createObjectStore("q",{keyPath:"id"});q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})}
+function all(){return new Promise(r=>{if(!db)return r(queue);const t=db.transaction("q").objectStore("q").getAll();t.onsuccess=()=>r(t.result);t.onerror=()=>r([])})}
+function put(it){return new Promise(r=>{if(!db){queue.push(it);return r()}const t=db.transaction("q","readwrite");t.objectStore("q").put(it);t.oncomplete=r})}
+function del(id){return new Promise(r=>{if(!db){queue=queue.filter(x=>x.id!==id);return r()}const t=db.transaction("q","readwrite");t.objectStore("q").delete(id);t.oncomplete=r})}
+async function draw(){const items=await all();$("q").innerHTML="";for(const it of items){const li=document.createElement("li");
+ const s=document.createElement("span");s.textContent=it.kind==="file"?"photo: "+it.name:it.text.slice(0,80);const b=document.createElement("button");b.textContent="drop";
+ b.onclick=async()=>{await del(it.id);draw()};li.append(s,b);$("q").append(li)}}
+$("add").onclick=async()=>{const v=$("t").value.trim();if(!v)return;await put({id:Date.now()+Math.random(),kind:/^https?:\/\//.test(v)?"link":"text",text:v});$("t").value="";draw();tick()};
+$("f").onchange=async e=>{for(const f of e.target.files){if(f.size>40e6){alert(f.name+" is too big (40 MB at most)");continue}
+ const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(",")[1]);fr.readAsDataURL(f)});
+ await put({id:Date.now()+Math.random(),kind:"file",name:f.name,data})}e.target.value="";draw();tick()};
+async function pair(){const k=new URLSearchParams(location.hash.slice(1)).get("k");if(!k)return;
+ const name=(navigator.userAgentData&&navigator.userAgentData.platform)||(/iPhone/.test(navigator.userAgent)?"iphone":"phone");
+ try{const r=await fetch("/pair",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({k,name})});const j=await r.json();
+  if(r.ok){tok=j.token;localStorage.setItem("mochiPocket",tok);$("pairnote").textContent="paired. add this page to your home screen to keep mochi close."}
+  else $("pairnote").textContent=j.error||"pairing failed"}catch(e){}
+ history.replaceState(null,"",location.pathname)}
+let busy=false;
+async function tick(){if(busy)return;busy=true;try{
+ if(!tok){$("sub").textContent="not paired yet. on the laptop: settings → phone → pair pocket mochi, then scan.";return}
+ const r=await fetch("/status",{headers:{authorization:"Bearer "+tok},cache:"no-store"});
+ if(r.status===401){$("sub").textContent="this phone isn't paired any more. pair it again from the laptop.";return}
+ const s=await r.json();$("lname").textContent=s.name;$("batt").style.width=(s.battery||0)+"%";
+ $("btext").textContent=s.battery==null?"":`${s.battery}% · ${s.charging?"charging":"on battery"}`;
+ const away=s.state!=="awake";document.body.classList.toggle("away",away);
+ $("lstate").textContent=away?"locked":"open";$("sub").textContent=away?"mochi is with you. the laptop is locked.":"mochi is on the laptop.";
+ const items=await all();if(!away&&items.length){const d=await fetch("/deliver",{method:"POST",headers:{authorization:"Bearer "+tok,"content-type":"application/json"},
+  body:JSON.stringify({items:items.map(({kind,text,name,data})=>({kind,text,name,data}))})});
+  if(d.ok){for(const it of items)await del(it.id);draw();$("sub").textContent=`mochi jumped back with ${items.length} thing${items.length>1?"s":""}.`}}
+}catch(e){document.body.classList.add("away");$("lstate").textContent="asleep";$("sub").textContent="mochi is with you. the laptop is asleep or away."}
+finally{busy=false}}
+(async()=>{db=await openDb();await pair();draw();tick();setInterval(()=>{if(!document.hidden)tick()},5000);document.addEventListener("visibilitychange",tick)})();
+</script></body></html>"""
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

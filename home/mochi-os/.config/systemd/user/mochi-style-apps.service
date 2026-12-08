@@ -1,0 +1,9 @@
+[Unit]
+Description=Mochi: style newly installed apps (one toast each)
+
+[Service]
+Type=oneshot
+# let a package manager finish writing its files first
+ExecStartPre=/bin/sleep 3
+ExecStart=%h/.local/bin/mochi-style-apps --new
+Nice=10

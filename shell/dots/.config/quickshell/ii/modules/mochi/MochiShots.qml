@@ -53,6 +53,7 @@ Singleton {
     }
     function edit(path) { Quickshell.execDetached(["swappy", "-f", path]); }
     function openFolder() { Quickshell.execDetached(["xdg-open", dir]); }
+    function forget() { shots = []; }   // MOCHI-WIN recents: the list only; temp files go with the daily cleanup
     function clear() {
         const paths = shots.map(s => q(s.path)).join(" ");
         shots = [];

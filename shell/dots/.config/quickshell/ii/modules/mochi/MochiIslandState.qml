@@ -94,8 +94,16 @@ Singleton {
     readonly property bool music: (player?.isPlaying ?? false)
     readonly property string musicTitle: player?.trackTitle || player?.identity || "playing"
 
+    // unlock hello: when windows cover the desktop mochi, the island says it instead
+    readonly property bool desktopCovered: {
+        const ws = Hyprland.focusedMonitor?.activeWorkspace?.id;
+        return HyprlandData.windowList.some(w => w.workspace?.id === ws && !w.hidden);
+    }
+    readonly property bool hello: MochiWake.greeting !== "" && desktopCovered
+
     readonly property string state: !enabled ? "rest"
         : osdKind !== "" ? "osd"
+        : hello ? "hello"
         : recording ? "rec"
         : chargeFlash ? "charge"
         : downloads.length > 0 ? "download"

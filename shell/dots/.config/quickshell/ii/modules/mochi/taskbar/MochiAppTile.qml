@@ -8,6 +8,7 @@ import qs.modules.common
 import qs.services
 import qs.modules.mochi
 import qs.modules.mochi.crown
+import qs.modules.mochi.menu
 
 // K11 taskbar icon, scaled to fit the 64px pill: 40px tile, 3px ink border.
 // focused = mint + wide ink bar, open = sky + dot, pinned only = butter, badge = accent count.
@@ -44,8 +45,9 @@ MouseArea {
     cursorShape: Qt.PointingHandCursor
 
     onClicked: mouse => {
-        if (mouse.button === Qt.RightButton) {           // OS-2 #28: open in a bubble / bubble settings
-            if (MochiConfig.bubble) MochiOs.open("bubble", { app: root.entry?.id ?? root.realId });
+        if (mouse.button === Qt.RightButton) {           // MOCHI-WIN #7: the tile menu (was: straight to a bubble)
+            if (MochiConfig.rightClickMenus) MochiWinKeys.tileMenu(root.app, root.entry);
+            else if (MochiConfig.bubble) MochiOs.open("bubble", { app: root.entry?.id ?? root.realId });
             return;
         }
         if (mouse.button === Qt.MiddleButton || !root.open) {

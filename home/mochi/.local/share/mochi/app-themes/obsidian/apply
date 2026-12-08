@@ -1,0 +1,10 @@
+n=0
+for cfg in "$HOME/.config/obsidian/obsidian.json" "$HOME/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json"; do
+    [ -f "$cfg" ] || continue
+    for v in $(grep -o '"path":"[^"]*"' "$cfg" | cut -d'"' -f4); do
+        [ -d "$v/.obsidian" ] || continue
+        mkdir -p "$v/.obsidian/snippets"
+        cp "$MOCHI_RECIPE/mochi.css" "$v/.obsidian/snippets/mochi.css"; n=$((n + 1))
+    done
+done
+[ "$n" -gt 0 ] && echo "snippet in $n vault(s): turn it on under appearance > css snippets" || echo "waiting: no vaults yet"

@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""mochi-globe: data for "your traffic on a globe" (MOCHI-OS-4 #5-D, board G04).
+Prints {"home": {"lat", "lon", "cc"}} (this laptop's time zone city, from tzdata; no network),
+then becomes mochi-xray: the same per-app destination stream X-ray uses (one JSON line a
+second, with "cc" country codes). Runs only while the globe is open. Logs nothing beyond
+X-ray's existing per-app seen-list.
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib/mochi"))
+import demos  # noqa: E402
+
+print(json.dumps({"home": demos.home()}), flush=True)
+xr = os.path.expanduser("~/.local/bin/mochi-xray")
+os.execv(xr, [xr] + sys.argv[1:])

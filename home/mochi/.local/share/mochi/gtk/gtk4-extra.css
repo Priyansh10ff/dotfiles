@@ -1,0 +1,16 @@
+
+/* ---- GTK 4: popovers and menus on paper with an ink border ---- */
+popover > contents, popover.menu > contents, popover.background > contents {
+  background-color: @mochi_paper;
+  color: @mochi_ink;
+  border: 3px solid @mochi_ink;
+  border-radius: 18px;
+  box-shadow: 0 5px 0 alpha(@mochi_ink, 0.9);
+}
+popover > arrow, popover.background > arrow { background-color: @mochi_paper; border: 3px solid @mochi_ink; }
+popover.menu modelbutton:hover, popover.menu row:hover { background-color: @accent_bg_color; border-radius: 999px; color: @mochi_ink; }
+
+/* GTK 4 sizes the switch from its knob: give the knob a real size */
+switch { padding: 2px; min-width: 0; }
+switch slider { min-width: 20px; min-height: 20px; margin: 0; }
+spinbutton:not(.vertical) > button { border: none; box-shadow: none; background-image: none; border-radius: 999px; }

@@ -40,6 +40,15 @@ def load(p, d):
         return d
 
 
+def no_recents():
+    """MOCHI-WIN #2: privacy.noRecents in ~/.config/mochi/config.json means: write no history."""
+    try:
+        with open(os.path.expanduser("~/.config/mochi/config.json")) as f:
+            return bool((json.load(f).get("privacy") or {}).get("noRecents"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def save(p, data):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = p + ".tmp"
@@ -231,7 +240,8 @@ def cmd_scan():
             out["mine"] = mine
             if mine is True:
                 out["devices"], out["bluetooth"] = scan_once(net, c, table, seen)
-                save(SEEN, seen)
+                if not no_recents():
+                    save(SEEN, seen)
             elif mine is False:
                 out["note"] = "this isn't your network, so the radar doesn't scan it. only your laptop is shown."
             else:

@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+"""mochi-style-apps: every app as Mochi as its toolkit allows (MOCHI-STYLE).
+
+  mochi-style-apps --all            every layer + every app's recipe (mochi-apply runs this)
+  mochi-style-apps --new            only apps that appeared since last time, one toast each (the watcher)
+  mochi-style-apps --list [--json]  every app with its level: full / themed / frame
+  mochi-style-apps --fonts          apply the "use fredoka inside apps" switch
+  mochi-style-apps --app ID on|off  opt one app in or out (runs its recipe's apply / revert)
+
+Levels: full = GTK/Qt apps restyled through the toolkit; themed = an app-specific recipe;
+frame = the app draws itself, it gets the hyprbars title bar, ink border, shadow and light mode.
+Only writes the user's own config. Never touches /usr, /opt, or VS Code's theme.
+"""
+import configparser
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+CONF = os.path.join(HOME, ".config/mochi/config.json")
+STATE = os.path.join(HOME, ".local/state/mochi/app-style.json")
+LISTCACHE = os.path.join(HOME, ".local/state/mochi/app-style-list.json")   # the settings page shows this at once
+RECIPES = os.path.join(HOME, ".local/share/mochi/app-themes")
+CURSOR, CURSOR_SIZE = "Bibata-Modern-Classic", 24          # what Hyprland shows (end-4's setcursor)
+UI_FONT_GTK, UI_FONT_QT = "Fredoka Medium 10", "Fredoka,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1,Medium"
+MONO_GTK = "JetBrainsMono Nerd Font 11"
+APP_DIRS = [("/usr/share/applications", "system"),
+            ("/var/lib/flatpak/exports/share/applications", "flatpak"),
+            (os.path.join(HOME, ".local/share/flatpak/exports/share/applications"), "flatpak"),
+            (os.path.join(HOME, ".local/share/applications"), "local")]
+NEVER = {"com.microsoft.VSCode", "code", "visual-studio-code"}  # his own theme, by choice
+
+
+def run(cmd, timeout=30):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.tmp{os.getpid()}"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def opts():
+    a = load(CONF, {}).get("appStyle") or {}
+    return {"fredoka": a.get("fredoka", True) is not False, "auto": a.get("auto", True) is not False,
+            "optOut": [x for x in a.get("optOut", []) if isinstance(x, str)]}
+
+
+# ------------------------------------------------------------------ layers
+def set_ini(path, key, value, section="Settings"):
+    """Change one key in a GTK settings.ini without disturbing the rest."""
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = [f"[{section}]"]
+    out, done, in_sec = [], False, False
+    for l in lines:
+        if l.strip().startswith("["):
+            if in_sec and not done:
+                out.append(f"{key}={value}"); done = True
+            in_sec = l.strip() == f"[{section}]"
+        elif in_sec and l.split("=", 1)[0].strip() == key:
+            if not done:
+                out.append(f"{key}={value}"); done = True
+            continue
+        out.append(l)
+    if not done:
+        if not in_sec:
+            out.append(f"[{section}]")
+        out.append(f"{key}={value}")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".mochi-tmp"
+    with open(tmp, "w") as f:
+        f.write("\n".join(out) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def gset(key, value):
+    run(["gsettings", "set", "org.gnome.desktop.interface", key, value])
+
+
+def kwrite(file, group, key, value):
+    run(["kwriteconfig6", "--file", file, "--group", group, "--key", key, value])
+
+
+def layer_fonts(state):
+    o = opts()
+    if o["fredoka"]:
+        if "fontsBefore" not in state:          # remember what was there, for the switch's "off"
+            r = run(["gsettings", "get", "org.gnome.desktop.interface", "font-name"])
+            k = run(["kreadconfig6", "--file", "kdeglobals", "--group", "General", "--key", "font"])
+            state["fontsBefore"] = {"gtk": (r.stdout.strip().strip("'") if r else "") or "Google Sans Flex Medium 11",
+                                    "qt": (k.stdout.strip() if k else "") or "Google Sans Flex,11,-1,5,500,0,0,0,0,0,0,0,0,0,0,1,Medium"}
+        gtk, qt = UI_FONT_GTK, UI_FONT_QT
+    else:
+        b = state.get("fontsBefore") or {}
+        gtk = b.get("gtk", "Google Sans Flex Medium 11")
+        qt = b.get("qt", "Google Sans Flex,11,-1,5,500,0,0,0,0,0,0,0,0,0,0,1,Medium")
+    gset("font-name", gtk)
+    gset("document-font-name", gtk)
+    gset("monospace-font-name", MONO_GTK)
+    for v in ("gtk-3.0", "gtk-4.0"):
+        set_ini(os.path.join(HOME, ".config", v, "settings.ini"), "gtk-font-name", gtk.replace(" Medium", ", Medium"))
+    for key in ("font", "menuFont", "toolBarFont"):
+        kwrite("kdeglobals", "General", key, qt)
+    kwrite("kdeglobals", "WM", "activeFont", qt)
+    kwrite("kdeglobals", "General", "fixed", "JetBrainsMono Nerd Font,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1")
+
+
+def layer_desktop(state):
+    """GTK + Qt settings, icons, cursor, light mode. Idempotent."""
+    gset("color-scheme", "prefer-light")
+    gset("gtk-theme", "adw-gtk3")
+    gset("icon-theme", "Mochi")
+    gset("cursor-theme", CURSOR)
+    run(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(CURSOR_SIZE)])
+    for v in ("gtk-3.0", "gtk-4.0"):
+        p = os.path.join(HOME, ".config", v, "settings.ini")
+        set_ini(p, "gtk-application-prefer-dark-theme", "false")
+        set_ini(p, "gtk-icon-theme-name", "Mochi")
+        set_ini(p, "gtk-cursor-theme-name", CURSOR)
+        set_ini(p, "gtk-cursor-theme-size", str(CURSOR_SIZE))
+        if v == "gtk-3.0":
+            set_ini(p, "gtk-theme-name", "adw-gtk3")
+    kwrite("kdeglobals", "Icons", "Theme", "Mochi")
+    if os.path.exists("/usr/lib/qt6/plugins/styles/libkvantum.so") and os.path.isdir(os.path.join(HOME, ".config/Kvantum/Mochi")):
+        kwrite("kdeglobals", "KDE", "widgetStyle", "kvantum")
+    kwrite("kcminputrc", "Mouse", "cursorTheme", CURSOR)
+    kwrite("kcminputrc", "Mouse", "cursorSize", str(CURSOR_SIZE))
+    # XWayland and anything reading the "default" cursor theme
+    d = os.path.join(HOME, ".icons/default")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "index.theme"), "w") as f:
+        f.write(f"# written by mochi-style-apps: the same cursor everywhere\n[Icon Theme]\nInherits={CURSOR}\n")
+    layer_fonts(state)
+
+
+def has_flatpak():
+    return shutil.which("flatpak") is not None
+
+
+def layer_flatpak():
+    """Global user overrides: every Flatpak, present and future, sees the Mochi look."""
+    if not has_flatpak():
+        return "flatpak not installed (the watcher turns this on once it is)"
+    args = ["flatpak", "override", "--user",
+            "--filesystem=xdg-config/gtk-3.0:ro", "--filesystem=xdg-config/gtk-4.0:ro",
+            "--filesystem=xdg-config/Kvantum:ro", "--filesystem=xdg-config/fontconfig:ro",
+            "--filesystem=xdg-data/icons:ro", "--filesystem=xdg-data/fonts:ro", "--filesystem=~/.icons:ro",
+            f"--env=XCURSOR_THEME={CURSOR}", f"--env=XCURSOR_SIZE={CURSOR_SIZE}",
+            "--env=QT_STYLE_OVERRIDE=kvantum"]
+    r = run(args)
+    return "ok" if r and r.returncode == 0 else "flatpak override failed"
+
+
+def flatpak_info():
+    """app id -> (runtime, installation)."""
+    if not has_flatpak():
+        return {}
+    r = run(["flatpak", "list", "--app", "--columns=application,runtime,installation"])
+    res = {}
+    for line in (r.stdout if r else "").splitlines():
+        p = line.split("\t")
+        if len(p) >= 3:
+            res[p[0]] = (p[1], p[2])
+    return res
+
+
+def kvantum_runtime(fl):
+    """A Qt Flatpak needs the Kvantum style extension for its KDE runtime (user install)."""
+    branches = sorted({rt.split("/")[-1] for rt, _ in fl.values() if rt.startswith("org.kde.Platform")})
+    if not branches:
+        return "no qt flatpaks"
+    have = run(["flatpak", "list", "--runtime", "--columns=application,branch"])
+    have = have.stdout if have else ""
+    done = []
+    for b in branches:
+        if re.search(rf"org\.kde\.KStyle\.Kvantum\s+{re.escape(b)}\b", have):
+            continue
+        run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"])
+        r = run(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", f"org.kde.KStyle.Kvantum//{b}"], timeout=600)
+        done.append(f"{b}:{'ok' if r and r.returncode == 0 else 'failed'}")
+    return ", ".join(done) or "already there"
+
+
+# ------------------------------------------------------------------ apps
+def desktop_entries():
+    out = {}
+    for d, kind in APP_DIRS:
+        if not os.path.isdir(d):
+            continue
+        for n in sorted(os.listdir(d)):
+            if not n.endswith(".desktop"):
+                continue
+            cp = configparser.RawConfigParser(strict=False, interpolation=None)
+            try:
+                with open(os.path.join(d, n), encoding="utf-8", errors="replace") as f:
+                    cp.read_string(f.read())
+                e = cp["Desktop Entry"]
+            except Exception:
+                continue
+            if e.get("Type", "Application") != "Application" or e.get("NoDisplay", "false").lower() == "true" \
+                    or e.get("Hidden", "false").lower() == "true" or not e.get("Name"):
+                continue
+            out[n[:-8]] = {"id": n[:-8], "name": e.get("Name"), "exec": e.get("Exec", ""), "terminal": e.get("Terminal", "false").lower() == "true",
+                           "kind": kind, "path": os.path.realpath(os.path.join(d, n))}
+    return out
+
+
+def exec_binary(exec_line):
+    try:
+        parts = [p for p in re.split(r"\s+", exec_line.strip()) if p and not p.startswith("%")]
+    except Exception:
+        return ""
+    while parts and (parts[0] == "env" or re.match(r"^\w+=", parts[0])):
+        parts.pop(0)
+    if not parts:
+        return ""
+    b = parts[0].strip("\"'")
+    return shutil.which(b) or (b if os.path.isabs(b) else "")
+
+
+def libs(path):
+    r = run(["ldd", path], timeout=10)
+    s = r.stdout if r else ""
+    return {k for k, pat in (("gtk3", "libgtk-3"), ("gtk4", "libgtk-4"), ("adw", "libadwaita"), ("qt6", "libQt6Core"),
+                             ("qt5", "libQt5Core"), ("slint", "slint"), ("electron", "libnode")) if pat in s}
+
+
+def owner_deps(path):
+    r = run(["pacman", "-Qoq", path])
+    pkg = r.stdout.strip() if r and r.returncode == 0 else ""
+    if not pkg:
+        return "", set()
+    i = run(["pacman", "-Qi", pkg])
+    m = re.search(r"^Depends On\s*:(.*(?:\n\s{2,}.*)*)", i.stdout if i else "", re.M)
+    deps = {re.split(r"[<>=]", d)[0] for d in (m.group(1).split() if m else [])}
+    return pkg, deps
+
+
+def classify(app, fl):
+    """-> kind (what draws it)."""
+    if app["id"] in fl or app["kind"] == "flatpak":
+        rt = fl.get(app["id"], ("", ""))[0]
+        if rt.startswith("org.kde."):
+            return "flatpak-qt"
+        if rt.startswith("org.gnome."):
+            return "flatpak-gtk"
+        low = app["id"].lower()
+        if any(x in low for x in ("brave", "chrome", "chromium", "edge", "vivaldi", "opera")):
+            return "chromium"
+        return "flatpak-own"           # freedesktop runtime: Electron/CEF/SDL... draws itself
+    if app["terminal"]:
+        return "terminal"
+    b = exec_binary(app["exec"])
+    if not b:
+        return "other"
+    real = os.path.realpath(b)
+    low = real.lower() + " " + app["exec"].lower()
+    if "firefox" in low or "librewolf" in low:
+        return "firefox"
+    if any(x in low for x in ("brave", "chrom", "vivaldi", "opera")):
+        return "chromium"
+    try:
+        with open(real, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        head = b""
+    if head.startswith(b"#!"):                     # a launcher script: look at what it starts
+        txt = head.decode("utf-8", "replace")
+        if "electron" in txt:
+            return "electron"
+        full = open(real, encoding="utf-8", errors="replace").read(20000)
+        if re.search(r"\bpkexec\b", full):
+            return "root"                          # runs as root: root's own settings, not yours
+        script = real
+        cands = re.findall(r"(/(?:usr|opt)/[\w./+-]+)", full) + re.findall(r"(?:^|[\s;&|(])(?:exec\s+)?([a-z][\w.+-]{2,})", full, re.M)
+        for c in cands:
+            w = c if c.startswith("/") else shutil.which(c)
+            if not w or not os.path.isfile(w) or os.path.realpath(w) == real:
+                continue
+            try:
+                with open(w, "rb") as f:
+                    if f.read(4) != b"\x7fELF":
+                        continue
+            except OSError:
+                continue
+            if libs(os.path.realpath(w)) & {"gtk3", "gtk4", "adw", "qt5", "qt6", "electron"}:
+                real = os.path.realpath(w)
+                break
+        if real == script:                         # nothing named: try the package's own programs
+            pkg = owner_deps(script)[0]
+            ql = run(["pacman", "-Qlq", pkg]) if pkg else None
+            for w in (ql.stdout.split() if ql else []):
+                if w.startswith("/usr/bin/") and os.path.isfile(w) and libs(w) & {"gtk3", "gtk4", "adw", "qt5", "qt6"}:
+                    real = w
+                    break
+    d = os.path.dirname(real)
+    if os.path.exists(os.path.join(d, "resources/app.asar")) or os.path.exists(os.path.join(d, "resources.pak")) \
+            or "/electron" in real:
+        return "electron"
+    try:
+        with open(real, "rb") as f:
+            elf = f.read(4) == b"\x7fELF"
+    except OSError:
+        elf = False
+    L = libs(real) if elf else set()
+    _, deps = owner_deps(real)
+    if "qt6" in L or "qt6-base" in deps:
+        return "qt6"
+    if "qt5" in L or "qt5-base" in deps:
+        return "qt5"
+    if "gtk4" in L or "adw" in L or "gtk4" in deps or "libadwaita" in deps:
+        return "gtk4"
+    if "gtk3" in L or "gtk3" in deps:
+        return "gtk3"
+    if any(x.startswith("electron") for x in deps) or "electron" in L:
+        return "electron"
+    if "java-runtime" in deps or "jre" in low or "java" in low:
+        return "java"
+    if "wine" in low:
+        return "wine"
+    return "other"
+
+
+# ------------------------------------------------------------------ recipes
+def recipes():
+    res = []
+    for d in sorted(glob.glob(os.path.join(RECIPES, "*"))):
+        if not os.path.isfile(os.path.join(d, "detect")):
+            continue
+        rules = [l.strip() for l in open(os.path.join(d, "detect")) if l.strip() and not l.startswith("#")]
+        desc = open(os.path.join(d, "description")).read().strip() if os.path.exists(os.path.join(d, "description")) else ""
+        needs = open(os.path.join(d, "needs")).read().split() if os.path.exists(os.path.join(d, "needs")) else []
+        res.append({"id": os.path.basename(d), "dir": d, "rules": rules, "description": desc, "needs": needs})
+    return res
+
+
+def recipe_for(app, rs, fl):
+    pkg = None
+    for r in rs:
+        for rule in r["rules"]:
+            k, _, v = rule.partition(":")
+            v = v.strip()
+            if k == "desktop" and app["id"] == v:
+                return r
+            if k == "flatpak" and app["id"] == v and app["id"] in fl:
+                return r
+            if k == "command" and os.path.basename(exec_binary(app["exec"]) or "") == v:
+                return r
+            if k == "package":
+                if pkg is None:
+                    pkg = owner_deps(app["path"])[0]
+                if pkg == v:
+                    return r
+    return None
+
+
+def recipe_run(r, what, app_id=""):
+    missing = [n for n in r["needs"] if not shutil.which(n)]
+    if missing:
+        return f"waiting: needs {', '.join(missing)}"
+    script = os.path.join(r["dir"], what)
+    if not os.path.exists(script):
+        return "no script"
+    env = dict(os.environ, MOCHI_APP=app_id, MOCHI_RECIPE=r["dir"])
+    try:
+        res = subprocess.run(["sh", script], capture_output=True, text=True, timeout=120, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        res = None
+    if res is None:
+        return "failed"
+    msg = (res.stdout.strip().splitlines() or [""])[-1]
+    return msg if res.returncode == 0 else f"failed: {(res.stderr.strip().splitlines() or ['?'])[-1]}"
+
+
+LEVEL = {"gtk3": "full", "gtk4": "full", "qt6": "full", "flatpak-gtk": "full", "flatpak-qt": "full", "terminal": "full"}
+WHY = {"gtk3": "GTK 3: Mochi colours and shapes", "gtk4": "GTK 4: Mochi colours and shapes",
+       "qt6": "Qt 6: Mochi Kvantum style and colours", "qt5": "Qt 5: needs kvantum-qt5 (root script)",
+       "flatpak-gtk": "Flatpak GTK: reads the Mochi CSS", "flatpak-qt": "Flatpak Qt: Kvantum runtime",
+       "terminal": "runs in kitty (Mochi colours)", "electron": "draws itself (Electron)",
+       "chromium": "draws itself (Chromium)", "firefox": "draws itself (Firefox)", "flatpak-own": "draws itself",
+       "java": "draws itself (Java)", "root": "runs as root, so it keeps root's look", "wine": "draws itself (Wine)", "other": "draws itself"}
+
+
+def survey(apply_recipes=False, only=None, revert=None):
+    fl = flatpak_info()
+    rs = recipes()
+    o = opts()
+    st = load(STATE, {})
+    known = st.get("known", {})
+    qt5_ok = os.path.exists("/usr/lib/qt/plugins/styles/libkvantum.so")
+    rows = []
+    for app in desktop_entries().values():
+        if only is not None and app["id"] not in only:
+            continue
+        kind = known.get(app["id"], {}).get("kind") if not apply_recipes and app["id"] in known else classify(app, fl)
+        r = recipe_for(app, rs, fl)
+        level = LEVEL.get(kind, "frame")
+        if kind == "qt5" and qt5_ok:
+            level = "full"
+        note = WHY.get(kind, "")
+        status = known.get(app["id"], {}).get("recipe", "")
+        out = app["id"] in o["optOut"]
+        if app["id"] in NEVER:
+            r, level, note = None, "frame", "draws itself; its own theme is left alone"
+        if r:
+            missing = [n for n in r["needs"] if not shutil.which(n)]
+            if missing:
+                status = f"waiting: needs {', '.join(missing)}"
+            if revert and app["id"] in revert:
+                status = recipe_run(r, "revert", app["id"])
+            elif apply_recipes and not out:
+                status = recipe_run(r, "apply", app["id"])
+            if out:
+                status = "opted out"
+            if status.startswith("waiting") or status.startswith("failed") or status == "opted out":
+                pass
+            elif r["id"] in ("kitty", "fuzzel", "hyprlock"):
+                level = "full"
+            else:
+                level = "themed"
+            note = r["description"] + (f" ({status})" if status else "")
+        if out and not r:
+            note += " (opted out: nothing to undo, the frame stays)"
+        rows.append({"id": app["id"], "name": app["name"], "kind": kind, "level": level, "note": note,
+                     "recipe": r["id"] if r else "", "status": status, "optOut": out})
+    rows.sort(key=lambda x: x["name"].lower())
+    return rows
+
+
+def toast(title, body):
+    run(["notify-send", "-a", "mochi", "-i", "preferences-desktop-theme", title, body])
+
+
+def main(argv):
+    a = argv[1:]
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__.strip()); return 0
+    st = load(STATE, {})
+    if a[0] == "--fonts":
+        layer_fonts(st); save(STATE, st); return 0
+    if a[0] == "--all":
+        layer_desktop(st)
+        lf = layer_flatpak()
+        kv = kvantum_runtime(flatpak_info()) if has_flatpak() else "-"
+        rows = survey(apply_recipes=True)
+        st["known"] = {r["id"]: {"kind": r["kind"], "level": r["level"], "recipe": r["status"]} for r in rows}
+        st["at"] = int(time.time())
+        save(STATE, st)
+        save(LISTCACHE, rows)
+        counts = {l: sum(1 for r in rows if r["level"] == l) for l in ("full", "themed", "frame")}
+        print(f"mochi-style-apps: {counts['full']} full, {counts['themed']} themed, {counts['frame']} frame only · flatpak: {lf} · kvantum runtime: {kv}")
+        return 0
+    if a[0] == "--new":
+        known = st.get("known", {})
+        current = desktop_entries()
+        new = [i for i in current if i not in known]
+        gone = [i for i in known if i not in current]
+        if not new and not gone:
+            return 0
+        if has_flatpak():
+            layer_flatpak()                          # also turns the layer on the moment flatpak appears
+            kvantum_runtime(flatpak_info())
+        rows = survey(apply_recipes=True, only=set(new)) if new else []
+        for g in gone:
+            known.pop(g, None)
+        for r in rows:
+            known[r["id"]] = {"kind": r["kind"], "level": r["level"], "recipe": r["status"]}
+            if opts()["auto"] and not r["optOut"]:
+                if r["level"] in ("full", "themed"):
+                    toast(f"{r['name']} is now mochi styled", r["note"])
+                else:
+                    toast(f"{r['name']} draws its own look", "it gets the mochi frame and light mode")
+        st["known"] = known
+        save(STATE, st)
+        return 0
+    if a[0] == "--list":
+        rows = survey()
+        if "--json" in a:
+            save(LISTCACHE, rows)
+            print(json.dumps(rows)); return 0
+        for r in rows:
+            print(f"{r['level']:7} {r['name'][:28]:28} {r['kind']:12} {r['note']}")
+        return 0
+    if a[0] == "--app" and len(a) == 3:
+        app_id, on = a[1], a[2] == "on"
+        c = load(CONF, {})
+        ast = c.get("appStyle") or {}
+        out = set(ast.get("optOut", []))
+        (out.discard if on else out.add)(app_id)
+        run(["mochi-config", "set", "appStyle.optOut", json.dumps(sorted(out))])
+        survey(apply_recipes=on, only={app_id}, revert=None if on else {app_id})
+        print("ok"); return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

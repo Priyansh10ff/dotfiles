@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# mochi-files: private file index for the launcher (MOCHI-WIN #8).
+#   mochi-files index        rebuild ~/.cache/mochi/files.db (plocate, your home only)
+#   mochi-files search <q>   up to 40 paths whose name matches q (plocate; fd if there is no index yet)
+#   mochi-files age          seconds since the index was built (-1 = none)
+# Skips caches, .git, node_modules, Mochi's lab/bubble/room folders. Nothing leaves this laptop.
+set -u
+DB="$HOME/.cache/mochi/files.db"
+M="$HOME/.local/share/mochi"
+PRUNE_NAMES=".git node_modules .cache __pycache__ .venv venv .npm .cargo .rustup .gradle .m2 .local/share/Trash"
+PRUNE_PATHS="$HOME/.cache $M/room $M/lab $M/bubbles $M/jobs $M/link $M/link-test $M/venv $HOME/.local/share/Trash $HOME/.local/share/flatpak $HOME/.var $HOME/.mozilla $HOME/.config/google-chrome $HOME/.config/BraveSoftware $HOME/.config/Code $HOME/.vscode"
+case "${1:-}" in
+index)
+    mkdir -p "${DB%/*}"
+    nice -n 19 ionice -c3 updatedb --config-file /dev/null --require-visibility no \
+        --database-root "$HOME" --output "$DB.tmp" \
+        --prunenames "$PRUNE_NAMES" --prunepaths "$PRUNE_PATHS" --prunefs "proc sysfs tmpfs fuse.portal" \
+        && mv -f "$DB.tmp" "$DB"
+    ;;
+search)
+    q="${2:-}"
+    [ ${#q} -lt 2 ] && exit 0
+    if [ -s "$DB" ]; then
+        plocate -d "$DB" -i -b -l 40 -- "$q" 2>/dev/null
+    else
+        ex=(); for n in $PRUNE_NAMES; do ex+=(--exclude "$n"); done
+        for p in $PRUNE_PATHS; do ex+=(--exclude "${p#$HOME/}"); done
+        timeout 2 fd -i -H --max-results 40 "${ex[@]}" --fixed-strings -- "$q" "$HOME" 2>/dev/null
+    fi
+    ;;
+age)
+    if [ -s "$DB" ]; then echo $(( $(date +%s) - $(stat -c %Y "$DB") )); else echo -1; fi
+    ;;
+*) sed -n '2,6p' "$0" ;;
+esac

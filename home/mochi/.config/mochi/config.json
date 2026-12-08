@@ -15,10 +15,11 @@
   "wakeUp": true,
   "saver": {
     "enable": true,
-    "startAfterSec": 180,
+    "startAfterSec": 60,
     "tint": "medium",
     "count": "auto",
     "clock": true,
+    "clockStyle": "cute",
     "weatherExtras": true
   },
   "life": {
@@ -39,5 +40,8 @@
   "visits": true,
   "portal": true,
   "liveWindow": true,
-  "borrowGpu": true
+  "borrowGpu": true,
+  "appStyle": {
+    "optOut": []
+  }
 }

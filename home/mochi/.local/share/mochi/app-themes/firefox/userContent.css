@@ -1,0 +1,7 @@
+/* mochi-theme start */
+@-moz-document url("about:newtab"), url("about:home"), url("about:blank") {
+  body { background-color: #fffaf5 !important; color: #4a3530 !important; }
+  .search-handoff-button, .search-wrapper input { border: 2.5px solid #4a3530 !important; border-radius: 999px !important; }
+  .top-site-outer .tile { border: 2.5px solid #4a3530 !important; border-radius: 18px !important; }
+}
+/* mochi-theme end */

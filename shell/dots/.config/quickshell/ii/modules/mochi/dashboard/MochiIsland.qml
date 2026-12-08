@@ -19,7 +19,8 @@ Item {
     readonly property bool animate: shownOnScreen && !MochiConfig.paused
     signal stopClicked()
 
-    readonly property var widths: ({ rest: 220, music: 330, charge: 280, rec: 240, download: 330, osd: 280 })
+    readonly property var widths: ({ rest: 220, music: 330, charge: 280, rec: 240, download: 330, osd: 280,
+        hello: Math.max(240, helloLabel.implicitWidth + 90) })
     width: widths[state] ?? 220
     height: resting ? 13 : 47        // 3px of it sits above the screen edge (no top border)
     Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
@@ -95,6 +96,15 @@ Item {
                     }
                 }
             }
+        }
+
+        // unlock hello (windows cover the desktop mochi): a small mochi face and the greeting
+        RowLayout {
+            anchors.centerIn: parent
+            spacing: 10
+            visible: root.state === "hello"
+            MochiSvg { Layout.preferredWidth: 30; Layout.preferredHeight: 26; svg: MochiArt.awake }
+            Label { id: helloLabel; text: MochiWake.greeting }
         }
 
         // charging: bolt, "82% · charging", mini battery

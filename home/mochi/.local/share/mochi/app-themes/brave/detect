@@ -1,0 +1,3 @@
+flatpak:com.brave.Browser
+desktop:brave-browser
+command:brave

@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""mochi-taskmgr: data for the Mochi task manager (MOCHI-WIN #4).
+
+  mochi-taskmgr stream             one JSON line every 1.5 s (the shell runs it only while the window is open)
+  mochi-taskmgr term <pid>...      ask politely (SIGTERM); your own processes only
+  mochi-taskmgr kill <pid>...      force quit (SIGKILL); your own processes only
+  mochi-taskmgr startup            JSON: autostart entries, user services, Hyprland exec lines
+  mochi-taskmgr startup-set <autostart|service> <id> <on|off>   only your own entries
+
+NVIDIA is read from sysfs only (runtime power state), so the GPU is never woken.
+Per-process network use needs root, so only the total is shown.
+"""
+import configparser
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+try:
+    import psutil
+except ImportError:  # use the Mochi venv (scripts/mochi-os-venv.sh)
+    venv = os.path.expanduser("~/.local/share/mochi/venv/bin/python")
+    if os.path.exists(venv) and sys.executable != venv:
+        os.execv(venv, [venv] + sys.argv)
+    print(json.dumps({"error": "psutil missing: run scripts/mochi-os-venv.sh"}))
+    sys.exit(1)
+
+HOME = os.path.expanduser("~")
+UID = os.getuid()
+TICK = 1.5
+
+
+def hypr_clients():
+    try:
+        out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=2)
+        return json.loads(out.stdout)
+    except Exception:
+        return []
+
+
+def nvidia_state():
+    res = []
+    base = "/sys/bus/pci/devices"
+    try:
+        for d in os.listdir(base):
+            p = os.path.join(base, d)
+            try:
+                with open(os.path.join(p, "vendor")) as f:
+                    if f.read().strip() != "0x10de":
+                        continue
+                with open(os.path.join(p, "class")) as f:
+                    if not f.read().strip().startswith("0x03"):
+                        continue
+                with open(os.path.join(p, "power/runtime_status")) as f:
+                    st = f.read().strip()
+                res.append({"slot": d, "state": st})
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return res
+
+
+def stream():
+    procs = {}
+    last_io = {}
+    disk0 = psutil.disk_io_counters()
+    net0 = psutil.net_io_counters()
+    t0 = time.monotonic()
+    psutil.cpu_percent(None)
+    hist_note = True
+    while True:
+        time.sleep(TICK)
+        t1 = time.monotonic()
+        dt = max(0.1, t1 - t0)
+        t0 = t1
+        disk1 = psutil.disk_io_counters()
+        net1 = psutil.net_io_counters()
+        rows = []
+        seen = set()
+        for p in psutil.process_iter(["pid", "ppid", "name", "uids", "memory_info", "cmdline", "exe"]):
+            info = p.info
+            pid = info["pid"]
+            seen.add(pid)
+            if pid not in procs:
+                procs[pid] = p
+                try:
+                    p.cpu_percent(None)
+                except psutil.Error:
+                    pass
+                cpu = 0.0
+            else:
+                try:
+                    cpu = procs[pid].cpu_percent(None)
+                except psutil.Error:
+                    cpu = 0.0
+            own = bool(info["uids"]) and info["uids"].real == UID
+            io = 0.0
+            if own:
+                try:
+                    c = p.io_counters()
+                    tot = c.read_bytes + c.write_bytes
+                    if pid in last_io:
+                        io = max(0.0, (tot - last_io[pid]) / dt)
+                    last_io[pid] = tot
+                except (psutil.Error, AttributeError):
+                    pass
+            mem = info["memory_info"].rss if info["memory_info"] else 0
+            if not own and mem == 0:
+                continue            # kernel threads
+            cmd = " ".join(info["cmdline"] or [])[:200]
+            rows.append({"pid": pid, "ppid": info["ppid"], "name": info["name"] or "?", "own": own,
+                         "cpu": round(cpu / psutil.cpu_count(), 1), "mem": mem, "disk": round(io), "cmd": cmd})
+        for gone in set(procs) - seen:
+            procs.pop(gone, None)
+            last_io.pop(gone, None)
+        vm = psutil.virtual_memory()
+        root = psutil.disk_usage("/")
+        out = {
+            "t": time.time(),
+            "cpu": psutil.cpu_percent(None),
+            "cores": psutil.cpu_count(),
+            "mem": {"used": vm.total - vm.available, "total": vm.total, "pct": vm.percent},
+            "disk": {"read": round((disk1.read_bytes - disk0.read_bytes) / dt), "write": round((disk1.write_bytes - disk0.write_bytes) / dt),
+                     "used": root.used, "total": root.total},
+            "net": {"rx": round((net1.bytes_recv - net0.bytes_recv) / dt), "tx": round((net1.bytes_sent - net0.bytes_sent) / dt)},
+            "gpu": nvidia_state(),
+            "windows": [{"pid": c.get("pid"), "class": c.get("class", ""), "title": c.get("title", ""), "address": c.get("address", "")}
+                        for c in hypr_clients() if c.get("pid", -1) > 0],
+            "procs": rows,
+        }
+        disk0, net0 = disk1, net1
+        try:
+            sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+        except BrokenPipeError:
+            return 0
+
+
+def signal_own(pids, sig):
+    done = []
+    for s in pids:
+        try:
+            pid = int(s)
+            p = psutil.Process(pid)
+            if p.uids().real != UID or pid <= 1:
+                continue
+            os.kill(pid, sig)
+            done.append(pid)
+        except (ValueError, psutil.Error, OSError):
+            pass
+    print(json.dumps({"signalled": done}))
+
+
+def desktop_info(path):
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    try:
+        cp.read(path, encoding="utf-8")
+        return cp, cp["Desktop Entry"]
+    except Exception:
+        return None, None
+
+
+def startup():
+    items = []
+    # ~/.config/autostart (his own) and the system ones (read-only, can be hidden by a user copy)
+    seen = set()
+    for d, own in ((os.path.join(HOME, ".config/autostart"), True), ("/etc/xdg/autostart", False)):
+        if not os.path.isdir(d):
+            continue
+        for n in sorted(os.listdir(d)):
+            if not n.endswith(".desktop") or n in seen:
+                continue
+            seen.add(n)
+            _, e = desktop_info(os.path.join(d, n))
+            if e is None:
+                continue
+            only = e.get("OnlyShowIn", "")
+            if only and "Hyprland" not in only:
+                continue
+            on = e.get("Hidden", "false").lower() != "true" and e.get("X-GNOME-Autostart-enabled", "true").lower() != "false"
+            items.append({"kind": "autostart", "id": n, "name": e.get("Name", n[:-8]), "detail": e.get("Exec", ""),
+                          "on": on, "own": own, "where": "autostart" if own else "system autostart"})
+    # user services
+    try:
+        out = subprocess.run(["systemctl", "--user", "list-unit-files", "--type=service,timer", "--no-legend", "--no-pager"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        out = ""
+    mine = os.path.join(HOME, ".config/systemd/user")
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or parts[1] not in ("enabled", "disabled"):
+            continue
+        unit = parts[0]
+        if "@" in unit:
+            continue
+        own = os.path.exists(os.path.join(mine, unit))
+        if not own and parts[1] == "disabled":
+            continue          # vendor units nobody asked for: noise
+        items.append({"kind": "service", "id": unit, "name": unit.rsplit(".", 1)[0], "detail": "user " + unit.rsplit(".", 1)[1],
+                      "on": parts[1] == "enabled", "own": own, "where": "user services"})
+    # Hyprland exec lines (read-only)
+    for f, who in ((os.path.join(HOME, ".config/hypr/hyprland/execs.lua"), "end-4"), (os.path.join(HOME, ".config/hypr/custom/execs.lua"), "custom")):
+        try:
+            with open(f) as fh:
+                for line in fh:
+                    s = line.strip()
+                    if s.startswith("--"):
+                        continue
+                    m = re.search(r'exec_cmd\("(.*)"\)', s)
+                    if m:
+                        items.append({"kind": "exec", "id": m.group(1), "name": m.group(1).split()[0].rsplit("/", 1)[-1],
+                                      "detail": m.group(1), "on": True, "own": False, "where": f"hyprland ({who})"})
+        except OSError:
+            pass
+    print(json.dumps(items))
+
+
+def startup_set(kind, ident, on):
+    if kind == "autostart":
+        if "/" in ident or not ident.endswith(".desktop"):
+            return 2
+        p = os.path.join(HOME, ".config/autostart", ident)
+        if not os.path.exists(p):
+            print(json.dumps({"ok": False, "why": "only your own autostart entries"})); return 1
+        cp, e = desktop_info(p)
+        if e is None:
+            return 1
+        e["Hidden"] = "false" if on else "true"
+        e["X-GNOME-Autostart-enabled"] = "true" if on else "false"
+        tmp = p + ".mochi-tmp"
+        with open(tmp, "w") as f:
+            cp.write(f, space_around_delimiters=False)
+        os.replace(tmp, p)
+        print(json.dumps({"ok": True})); return 0
+    if kind == "service":
+        if not re.fullmatch(r"[\w.@-]+\.(service|timer)", ident) or not os.path.exists(os.path.join(HOME, ".config/systemd/user", ident)):
+            print(json.dumps({"ok": False, "why": "only your own user services"})); return 1
+        r = subprocess.run(["systemctl", "--user", "enable" if on else "disable", ident], capture_output=True, text=True)
+        print(json.dumps({"ok": r.returncode == 0})); return 0
+    return 2
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__.strip()); return 0
+    c = argv[1]
+    if c == "stream":
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+        return stream()
+    if c == "term":
+        signal_own(argv[2:], signal.SIGTERM); return 0
+    if c == "kill":
+        signal_own(argv[2:], signal.SIGKILL); return 0
+    if c == "startup":
+        startup(); return 0
+    if c == "startup-set" and len(argv) == 5:
+        return startup_set(argv[2], argv[3], argv[4] == "on")
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

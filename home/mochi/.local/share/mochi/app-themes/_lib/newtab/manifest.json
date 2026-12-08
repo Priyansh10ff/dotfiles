@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Mochi new tab",
+  "version": "1.0",
+  "description": "A Mochi new tab: the mascot, a greeting, the clock, search and your top sites (made by mochi-style-apps)",
+  "chrome_url_overrides": { "newtab": "newtab.html" },
+  "permissions": ["topSites", "search", "favicon"]
+}

@@ -1,0 +1,4 @@
+for cfg in "$HOME/.config/obsidian/obsidian.json" "$HOME/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json"; do
+    [ -f "$cfg" ] || continue
+    for v in $(grep -o '"path":"[^"]*"' "$cfg" | cut -d'"' -f4); do rm -f "$v/.obsidian/snippets/mochi.css"; done
+done; echo reverted
