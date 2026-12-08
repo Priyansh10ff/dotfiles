@@ -6,15 +6,21 @@
 <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
+<div id="sky" aria-hidden="true"></div>
 <main>
-  <button id="mochi" aria-label="mochi"></button>
+  <div id="stage">
+    <div id="bubble" role="status"></div>
+    <button id="mochi" aria-label="poke the mochi"></button>
+    <div id="hearts" aria-hidden="true"></div>
+  </div>
   <p id="greet"></p>
-  <h1 id="clock"></h1>
+  <h1 id="clock" aria-live="off"></h1>
   <p id="date"></p>
-  <form id="search"><input id="q" autocomplete="off" placeholder="search or type a url" autofocus></form>
+  <form id="search"><input id="q" autocomplete="off" spellcheck="false" placeholder="search or type a url"><kbd>/</kbd></form>
   <nav id="sites"></nav>
 </main>
-<p id="note"></p>
+<div id="garden" aria-hidden="true"></div>
+<button id="cat" aria-label="a cat"></button>
 <script src="config.js"></script>
 <script src="newtab.js"></script>
 </body>
