@@ -146,28 +146,7 @@ def make_background(W, H):
     centred("good evening", top - round(150 * s), fredoka(round(44 * s)), INK)
     centred("where are we going today?", top - round(84 * s), fredoka(round(18 * s), 400), INK_SOFT)
 
-    # "windows starts in 30" pill
-    f = fredoka(round(17 * s), 500)
-    a, b, c = "windows starts in", str(TIMEOUT), " to pick · enter to go"
-    arrows = "← →"                                 # Fredoka has no arrow glyphs
-    fa = ImageFont.truetype(fallback_font(), round(17 * s))
-    gap, circ = round(14 * s), round(44 * s)
-    wa, wc = d.textlength(a, font=f), d.textlength(arrows, font=fa) + d.textlength(c, font=f)
-    pw = round(22 * s) * 2 + wa + gap + circ + gap + wc
-    ph = round(68 * s)
-    px, py = (W - pw) / 2, top + SEL + round(46 * s)
-    bw = max(3, round(3 * s * 0.75))
-    d.rounded_rectangle([px, py + round(5 * s), px + pw, py + ph + round(5 * s)], ph / 2, fill=INK)
-    d.rounded_rectangle([px, py, px + pw, py + ph], ph / 2, fill=PAPER, outline=INK, width=bw)
-    tx = px + round(22 * s)
-    ty = py + ph / 2
-    d.text((tx, ty), a, font=f, fill=INK, anchor="lm")
-    cx = tx + wa + gap
-    d.ellipse([cx, ty - circ / 2, cx + circ, ty + circ / 2], fill=BUTTER, outline=INK, width=bw)
-    d.text((cx + circ / 2, ty), b, font=fredoka(round(17 * s), 600), fill=INK, anchor="mm")
-    ax = cx + circ + gap
-    d.text((ax, ty), arrows, font=fa, fill=INK_SOFT, anchor="lm")
-    d.text((ax + d.textlength(arrows, font=fa), ty), c, font=f, fill=INK_SOFT, anchor="lm")
+    # (the "windows starts in 30" pill was removed: Priyansh wanted no countdown line; the 30 s timeout still applies)
 
     # peeking mochi, bottom right (board: left 1210, top 700 at 1440x900)
     m = peeking_mochi(s)
