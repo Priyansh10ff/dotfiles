@@ -33,22 +33,43 @@ Scope {
             // first press selects the previously used window, like Windows
             root.sel = root.windows.length > 1 ? (d > 0 ? 1 : root.windows.length - 1) : 0;
             root.open = true;
+            // Alt was already let go (a quick Alt+Tab): switch straight away, like Windows
+            if (Date.now() - root.releasedAt < 400) root.commit();
             return;
         }
         const n = root.windows.length;
         if (n > 0) root.sel = (root.sel + d + n) % n;
     }
+    property double releasedAt: 0
+    property double closedAt: 0
+    property var pending: null
     function commit() {
-        if (!root.open) return;
+        if (!root.open) {                       // release came before the open (quick Alt+Tab)
+            if (Date.now() - root.closedAt > 300) root.releasedAt = Date.now();
+            return;
+        }
+        root.closedAt = Date.now();
         const w = root.windows[root.sel];
         root.open = false;
         if (!w) return;
-        if ((w.workspace?.name ?? "").startsWith("special:")) {
-            // minimized: bring it back to the current workspace
-            const ws = Hyprland.focusedMonitor?.activeWorkspace?.id ?? 1;
-            Hyprland.dispatch(`hl.dsp.window.move({ workspace = "${ws}", window = "address:${w.address}" })`);
+        // focus only once the switcher has let go of the keyboard, or Hyprland ignores it
+        root.pending = w;
+        focusLater.restart();
+    }
+    Timer {
+        id: focusLater
+        interval: 60
+        onTriggered: {
+            const w = root.pending;
+            root.pending = null;
+            if (!w) return;
+            if ((w.workspace?.name ?? "").startsWith("special:")) {
+                // minimized: bring it back to the current workspace
+                const ws = Hyprland.focusedMonitor?.activeWorkspace?.id ?? 1;
+                Hyprland.dispatch(`hl.dsp.window.move({ workspace = "${ws}", window = "address:${w.address}" })`);
+            }
+            Hyprland.dispatch(`hl.dsp.focus({ window = "address:${w.address}" })`);
         }
-        Hyprland.dispatch(`hl.dsp.focus({ window = "address:${w.address}" })`);
     }
     function closeSelected() {
         const w = root.windows[root.sel];
@@ -108,8 +129,11 @@ Scope {
                 }
                 // Backup for the Hyprland release bind: Alt released while we have focus
                 Keys.onReleased: event => {
-                    if (event.key === Qt.Key_Alt) { root.commit(); event.accepted = true; }
+                    if (event.key === Qt.Key_Alt || event.key === Qt.Key_AltGr || !(event.modifiers & Qt.AltModifier)) {
+                        root.commit(); event.accepted = true;
+                    }
                 }
+                Component.onCompleted: forceActiveFocus()
                 MouseArea { anchors.fill: parent }
 
                 ColumnLayout {
@@ -238,7 +262,15 @@ Scope {
     GlobalShortcut {
         name: "altTabCommit"
         description: "Mochi switcher: switch on Alt release"
+        // a release bind can arrive as "pressed" or "released" depending on Hyprland; take either
         onPressed: root.commit()
+        onReleased: root.commit()
+    }
+    GlobalShortcut {
+        name: "altTabTabUp"
+        description: "Mochi switcher: Tab released after Alt"
+        onPressed: if (root.open) root.commit()
+        onReleased: if (root.open) root.commit()
     }
     IpcHandler {
         target: "altTab"
